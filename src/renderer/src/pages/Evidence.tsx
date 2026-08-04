@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Images,
@@ -358,20 +358,20 @@ function EvidenceBoard(): JSX.Element {
 
       {/* Audio workbench — full-width view when an audio item is selected */}
       {selected?.kind === 'audio' ? (
-        <div className=”flex-1 min-h-0 flex flex-col overflow-hidden”>
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
           {/* Back bar */}
-          <div className=”flex items-center gap-3 px-6 py-3 border-b border-ink-700 shrink-0”>
+          <div className="flex items-center gap-3 px-6 py-3 border-b border-ink-700 shrink-0">
             <button
-              className=”btn-ghost border border-ink-600 text-sm”
+              className="btn-ghost border border-ink-600 text-sm"
               onClick={() => setSelected(null)}
             >
               <ChevronLeft size={15} /> Evidence board
             </button>
-            <Music size={15} className=”text-brand-glow shrink-0” />
-            <span className=”text-slate-200 font-medium truncate”>{selected.title || 'Audio file'}</span>
-            <div className=”ml-auto flex items-center gap-2 shrink-0”>
+            <Music size={15} className="text-brand-glow shrink-0" />
+            <span className="text-slate-200 font-medium truncate">{selected.title || 'Audio file'}</span>
+            <div className="ml-auto flex items-center gap-2 shrink-0">
               <button
-                className=”btn-ghost border border-ink-600 text-xs”
+                className="btn-ghost border border-ink-600 text-xs"
                 onClick={async () => {
                   const ext = selected.path.includes('.') ? selected.path.split('.').pop()! : 'mp3'
                   await api.files.saveCopy(selected.path, (selected.title || 'audio').replace(/[^a-z0-9._-]/gi, '_') + '.' + ext)
@@ -380,7 +380,7 @@ function EvidenceBoard(): JSX.Element {
                 <Download size={13} /> Save copy
               </button>
               <button
-                className=”btn-ghost border border-danger/40 text-danger text-xs”
+                className="btn-ghost border border-danger/40 text-danger text-xs"
                 onClick={() => remove(selected)}
               >
                 <Trash2 size={13} /> Delete
@@ -388,50 +388,49 @@ function EvidenceBoard(): JSX.Element {
             </div>
           </div>
           {/* Full-width audio analyzer */}
-          <div className=”flex-1 min-h-0 overflow-y-auto p-6 max-w-5xl w-full mx-auto”>
+          <div className="flex-1 min-h-0 overflow-y-auto p-6 max-w-5xl w-full mx-auto">
             <AudioAnalyzer path={selected.path} standalone />
           </div>
         </div>
       ) : (
-        /* Gallery + narrow detail panel */
-        <div className=”flex-1 min-h-0 flex”>
-          <div className=”flex-1 overflow-y-auto p-6”>
+        <div className="flex-1 min-h-0 flex">
+          <div className="flex-1 overflow-y-auto p-6">
             {items.length === 0 ? (
               <EmptyState
-                icon=”Images”
-                title=”No evidence yet”
-                subtitle=”Drag images here, paste a screenshot (Ctrl+V), paste an image URL, or use the in-app Browser's capture button.”
+                icon="Images"
+                title="No evidence yet"
+                subtitle="Drag images here, paste a screenshot (Ctrl+V), paste an image URL, or use the in-app Browser's capture button."
               />
             ) : shown.length === 0 ? (
-              <div className=”text-center text-slate-500 mt-16”>No evidence matches “{query}”.</div>
+              <div className="text-center text-slate-500 mt-16">No evidence matches "{query}".</div>
             ) : (
-              <div className=”grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3”>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
                 {shown.map((ev) => (
                   <button
                     key={ev.id}
                     onClick={() => setSelected(ev)}
                     className={`group card-interactive overflow-hidden text-left ${selected?.id === ev.id ? '!border-brand' : ''}`}
                   >
-                    <div className=”aspect-square bg-ink-950 flex items-center justify-center overflow-hidden”>
+                    <div className="aspect-square bg-ink-950 flex items-center justify-center overflow-hidden">
                       {ev.kind === 'file' ? (
-                        <FileText size={28} className=”text-slate-600” />
+                        <FileText size={28} className="text-slate-600" />
                       ) : ev.kind === 'audio' ? (
-                        <div className=”flex flex-col items-center gap-1”>
-                          <Music size={26} className=”text-brand-glow/70” />
-                          <span className=”text-[9px] text-slate-500 uppercase tracking-wider”>Audio</span>
+                        <div className="flex flex-col items-center gap-1">
+                          <Music size={26} className="text-brand-glow/70" />
+                          <span className="text-[9px] text-slate-500 uppercase tracking-wider">Audio</span>
                         </div>
                       ) : ev.kind === 'video' ? (
-                        <div className=”flex flex-col items-center gap-1”>
-                          <Video size={26} className=”text-accent/70” />
-                          <span className=”text-[9px] text-slate-500 uppercase tracking-wider”>Video</span>
+                        <div className="flex flex-col items-center gap-1">
+                          <Video size={26} className="text-accent/70" />
+                          <span className="text-[9px] text-slate-500 uppercase tracking-wider">Video</span>
                         </div>
                       ) : (
-                        <img src={ev.path} alt={ev.title || 'evidence'} className=”w-full h-full object-cover” />
+                        <img src={ev.path} alt={ev.title || 'evidence'} className="w-full h-full object-cover" />
                       )}
                     </div>
-                    <div className=”p-2”>
-                      <div className=”text-xs font-medium text-slate-200 truncate”>{ev.title || ev.sourceUrl || 'Untitled'}</div>
-                      <div className=”text-[10px] text-slate-500 truncate”>{fmtDateTime(ev.capturedAt)}</div>
+                    <div className="p-2">
+                      <div className="text-xs font-medium text-slate-200 truncate">{ev.title || ev.sourceUrl || 'Untitled'}</div>
+                      <div className="text-[10px] text-slate-500 truncate">{fmtDateTime(ev.capturedAt)}</div>
                     </div>
                   </button>
                 ))}
