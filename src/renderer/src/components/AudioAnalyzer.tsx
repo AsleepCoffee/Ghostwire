@@ -273,7 +273,7 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
     return () => obs.disconnect()
   }, [])
 
-  // Load audio + analysis data
+  // Reset playback state and decode analysis data when path changes
   useEffect(() => {
     let cancelled = false
     setLoading(true)
@@ -285,15 +285,9 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
     setMorseResult(null)
     setMeta(null)
     audioBufferRef.current = null
+    if (audioRef.current) audioRef.current.pause()
 
-    // The gwmedia:// scheme is registered as a standard privileged scheme, so the
-    // HTMLMediaElement pipeline can load it directly — unlike fetch() in the renderer.
-    if (audioRef.current) {
-      audioRef.current.src = path
-      audioRef.current.load()
-    }
-
-    // Load bytes via IPC for AudioContext analysis only (fetch() can't use gwmedia://)
+    // Load bytes via IPC for AudioContext analysis (fetch() can't use gwmedia://)
     ;(async () => {
       try {
         const b64 = await api.files.readBytes(path)
@@ -314,10 +308,7 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
       }
     })()
 
-    return () => {
-      cancelled = true
-      if (audioRef.current) audioRef.current.src = ''
-    }
+    return () => { cancelled = true }
   }, [path])
 
   // Draw waveform (always, on load) and spectrogram (on tab switch or canvas resize)
@@ -384,9 +375,10 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
 
   return (
     <div className="space-y-3">
-      {/* Hidden audio element */}
+      {/* src passed as JSX prop so Chromium treats it identically to <video src={...}> */}
       <audio
         ref={audioRef}
+        src={path}
         onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
         onDurationChange={(e) => setDuration(e.currentTarget.duration)}
         onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
