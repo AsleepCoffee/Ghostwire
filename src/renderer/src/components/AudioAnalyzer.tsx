@@ -227,6 +227,16 @@ function formatTime(s: number): string {
   return `${m}:${sec.toString().padStart(2, '0')}`
 }
 
+function mimeForPath(path: string): string {
+  const ext = path.split('.').pop()?.toLowerCase() ?? ''
+  const map: Record<string, string> = {
+    mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg',
+    m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac',
+    opus: 'audio/ogg; codecs=opus', webm: 'audio/webm',
+  }
+  return map[ext] ?? 'audio/mpeg'
+}
+
 type Marker = { id: string; time: number; label: string }
 
 // ─── Component ───────────────────────────────────────────────────────────────
@@ -246,6 +256,7 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [playError, setPlayError] = useState('')
+  const [audioSrc, setAudioSrc] = useState('')
   const [meta, setMeta] = useState<{ duration: number; sampleRate: number; channels: number } | null>(null)
 
   // Playback state
@@ -273,7 +284,7 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
     return () => obs.disconnect()
   }, [])
 
-  // Reset playback state and decode analysis data when path changes
+  // Load audio + analysis data when path changes
   useEffect(() => {
     let cancelled = false
     setLoading(true)
@@ -282,17 +293,21 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
     setPlaying(false)
     setCurrentTime(0)
     setDuration(0)
+    setAudioSrc('')
     setMorseResult(null)
     setMeta(null)
     audioBufferRef.current = null
     if (audioRef.current) audioRef.current.pause()
 
-    // Load bytes via IPC for AudioContext analysis (fetch() can't use gwmedia://)
     ;(async () => {
       try {
         const b64 = await api.files.readBytes(path)
         if (cancelled) return
         if (!b64) throw new Error('File not found in media store')
+
+        // data: URLs are always safe for media elements — no gwmedia:// URL safety check,
+        // no CSP issues, no cross-origin restriction in either dev or production.
+        setAudioSrc(`data:${mimeForPath(path)};base64,${b64}`)
 
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
         const audioCtx = new AudioContext()
@@ -375,10 +390,10 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
 
   return (
     <div className="space-y-3">
-      {/* src passed as JSX prop so Chromium treats it identically to <video src={...}> */}
+      {/* data: URL bypasses Chromium's gwmedia:// URL safety check entirely */}
       <audio
         ref={audioRef}
-        src={path}
+        src={audioSrc}
         onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
         onDurationChange={(e) => setDuration(e.currentTarget.duration)}
         onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}

@@ -7,6 +7,13 @@ export interface ChangelogEntry {
 /** In-app patch notes. Newest first. Keep in sync with CHANGELOG.md. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.0.10',
+    date: '2026-08-04',
+    notes: [
+      'Audio workbench: fixed audio playback — bypasses Chromium\'s URL safety check by converting the file to a data: URL via IPC before handing it to the audio element. The gwmedia:// scheme works fine for images and video but Chromium rejects it for audio elements; data: URLs are always safe.',
+    ]
+  },
+  {
     version: '1.0.9',
     date: '2026-08-04',
     notes: [
