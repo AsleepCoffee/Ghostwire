@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 /** In-app patch notes. Newest first. Keep in sync with CHANGELOG.md. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: '1.0.8',
+    version: '1.0.9',
     date: '2026-08-04',
     notes: [
       'Audio workbench: fixed audio playback — added correct MIME type to the decoded blob (MP3/WAV/OGG/M4A/FLAC/OPUS) so the audio element can play the file correctly.',
