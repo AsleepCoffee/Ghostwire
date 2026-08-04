@@ -104,6 +104,16 @@ export const THEMES: Theme[] = [
     brandGlow: '167 139 250',
     accent: '232 121 249',
     accentGlow: '240 171 252'
+  },
+  {
+    id: 'tracelabs',
+    label: 'Trace Labs',
+    blurb: 'Dark intel ops, orange mission',
+    ink: { 950: '10 9 8', 900: '16 14 12', 850: '22 19 16', 800: '30 26 22', 700: '44 38 32', 600: '63 55 46', 500: '88 77 65' },
+    brand: '255 106 0',
+    brandGlow: '255 154 60',
+    accent: '255 195 80',
+    accentGlow: '255 220 140'
   }
 ]
 

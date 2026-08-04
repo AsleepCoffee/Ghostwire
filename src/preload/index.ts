@@ -131,7 +131,9 @@ const api: OsintApi = {
   },
   app: {
     version: () => ipcRenderer.invoke('app:version'),
-    encryptionStatus: () => ipcRenderer.invoke('app:encryptionStatus')
+    encryptionStatus: () => ipcRenderer.invoke('app:encryptionStatus'),
+    isVolatileMode: () => ipcRenderer.invoke('app:volatileMode'),
+    nukeData: () => ipcRenderer.invoke('app:nukeData')
   },
   win: {
     minimize: () => ipcRenderer.send('win:minimize'),

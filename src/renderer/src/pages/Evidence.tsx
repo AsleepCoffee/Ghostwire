@@ -27,8 +27,11 @@ import {
   Maximize2,
   Eye,
   ZoomIn,
-  ZoomOut
+  ZoomOut,
+  Music,
+  Video
 } from 'lucide-react'
+import { AudioAnalyzer } from '../components/AudioAnalyzer'
 import { api, type Evidence, type EvidenceArtifact, type Project, type ExifResult, type EvidenceVerify, type GeoResult } from '../lib/api'
 import { useSettings } from '../lib/settings'
 import { useConfirm } from '../lib/confirm'
@@ -78,7 +81,7 @@ function EvidenceBoard(): JSX.Element {
   const [urlInput, setUrlInput] = useState('')
   const [query, setQuery] = useState('')
   const [verifyingAll, setVerifyingAll] = useState(false)
-  const [typeFilter, setTypeFilter] = useState<'all' | 'screenshot' | 'image' | 'file'>('all')
+  const [typeFilter, setTypeFilter] = useState<'all' | 'screenshot' | 'image' | 'file' | 'audio' | 'video'>('all')
   const [sortBy, setSortBy] = useState<'new' | 'old' | 'title' | 'type'>('new')
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -284,6 +287,7 @@ function EvidenceBoard(): JSX.Element {
             type="file"
             multiple
             hidden
+            accept="image/*,audio/*,video/*,.pdf,.docx,.xlsx,.txt"
             onChange={(e) => e.target.files && onFiles(e.target.files)}
           />
         </div>
@@ -322,6 +326,8 @@ function EvidenceBoard(): JSX.Element {
             <option value="all">All types</option>
             <option value="screenshot">Screenshots</option>
             <option value="image">Images</option>
+            <option value="audio">Audio</option>
+            <option value="video">Video</option>
             <option value="file">Files</option>
           </select>
           <select
@@ -371,6 +377,16 @@ function EvidenceBoard(): JSX.Element {
                   <div className="aspect-square bg-ink-950 flex items-center justify-center overflow-hidden">
                     {ev.kind === 'file' ? (
                       <FileText size={28} className="text-slate-600" />
+                    ) : ev.kind === 'audio' ? (
+                      <div className="flex flex-col items-center gap-1">
+                        <Music size={26} className="text-brand-glow/70" />
+                        <span className="text-[9px] text-slate-500 uppercase tracking-wider">Audio</span>
+                      </div>
+                    ) : ev.kind === 'video' ? (
+                      <div className="flex flex-col items-center gap-1">
+                        <Video size={26} className="text-accent/70" />
+                        <span className="text-[9px] text-slate-500 uppercase tracking-wider">Video</span>
+                      </div>
                     ) : (
                       <img src={ev.path} alt={ev.title || 'evidence'} className="w-full h-full object-cover" />
                     )}
@@ -547,12 +563,15 @@ function EvidenceDetail({
     setAiErr('')
     setGeo({ lat: ev.geoLat ?? null, lng: ev.geoLng ?? null, label: ev.geoLabel ?? '' })
     setManual({ lat: '', lng: '', label: '' })
-    if (ev.kind !== 'file') {
+    if (ev.kind === 'screenshot' || ev.kind === 'image') {
       api.files.exif(ev.path).then(setExif)
       setDocMeta(null)
-    } else {
+    } else if (ev.kind === 'file') {
       setExif(null)
       api.files.docMeta(ev.path).then((d) => setDocMeta(d.all))
+    } else {
+      setExif(null)
+      setDocMeta(null)
     }
   }, [ev.id, ev.path, ev.kind, ev.note, ev.title, ev.geoLat, ev.geoLng, ev.geoLabel])
 
@@ -652,7 +671,7 @@ function EvidenceDetail({
       </div>
 
       <div className="p-4 space-y-4">
-        {ev.kind !== 'file' && (
+        {(ev.kind === 'screenshot' || ev.kind === 'image') && (
           <button
             type="button"
             className="block w-full rounded-lg border border-ink-700 overflow-hidden cursor-zoom-in group relative"
@@ -664,6 +683,27 @@ function EvidenceDetail({
               <Maximize2 size={14} />
             </span>
           </button>
+        )}
+
+        {ev.kind === 'audio' && (
+          <div className="rounded-lg border border-ink-700 p-3">
+            <div className="flex items-center gap-2 mb-3">
+              <Music size={16} className="text-brand-glow shrink-0" />
+              <span className="label !mb-0">Audio Analysis</span>
+            </div>
+            <AudioAnalyzer path={ev.path} />
+          </div>
+        )}
+
+        {ev.kind === 'video' && (
+          <div className="rounded-lg border border-ink-700 overflow-hidden">
+            <video
+              src={ev.path}
+              controls
+              className="w-full"
+              style={{ maxHeight: '220px', background: '#000' }}
+            />
+          </div>
         )}
 
         {ev.kind === 'file' && (
@@ -694,7 +734,7 @@ function EvidenceDetail({
           />
         </div>
 
-        {lightbox && ev.kind !== 'file' && (
+        {lightbox && (ev.kind === 'screenshot' || ev.kind === 'image') && (
           <div
             className="fixed inset-0 z-[120] bg-black/95 flex flex-col"
             onClick={closeLightbox}
@@ -751,7 +791,7 @@ function EvidenceDetail({
         )}
 
         {/* Reverse image search */}
-        {ev.kind !== 'file' && (
+        {(ev.kind === 'screenshot' || ev.kind === 'image') && (
           <div>
             <div className="flex items-center gap-1.5 mb-1.5">
               <ScanSearch size={14} className="text-accent" />
@@ -776,7 +816,7 @@ function EvidenceDetail({
         )}
 
         {/* Geolocate — where was this taken? */}
-        {ev.kind !== 'file' && (
+        {(ev.kind === 'screenshot' || ev.kind === 'image') && (
           <div className="rounded-lg border border-ink-700 p-2.5 space-y-2.5">
             <div className="flex items-center gap-1.5">
               <Compass size={14} className="text-accent" />
@@ -1134,7 +1174,7 @@ function EvidenceDetail({
         </div>
 
         {/* OCR — extract text from the image */}
-        {ev.kind !== 'file' && (
+        {(ev.kind === 'screenshot' || ev.kind === 'image') && (
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <div className="flex items-center gap-1.5">
@@ -1184,17 +1224,32 @@ function EvidenceDetail({
 
         {/* Actions */}
         <div className="space-y-2">
-          <div className="grid grid-cols-2 gap-2">
-            <button className="btn-primary justify-center" onClick={onAddToGraph}>
-              <Workflow size={15} /> Add to chart
-            </button>
+          {(ev.kind === 'screenshot' || ev.kind === 'image') ? (
+            <div className="grid grid-cols-2 gap-2">
+              <button className="btn-primary justify-center" onClick={onAddToGraph}>
+                <Workflow size={15} /> Add to chart
+              </button>
+              <button
+                className="btn-ghost border border-ink-600 justify-center"
+                onClick={() => {
+                  const ext = ev.path.includes('.') ? ev.path.split('.').pop()! : 'png'
+                  api.files.saveCopy(ev.path, (ev.title || 'evidence').replace(/[^a-z0-9._-]/gi, '_') + '.' + ext)
+                }}
+              >
+                <Download size={15} /> Save copy
+              </button>
+            </div>
+          ) : (
             <button
-              className="btn-ghost border border-ink-600 justify-center"
-              onClick={() => api.files.saveCopy(ev.path, (ev.title || 'evidence').replace(/[^a-z0-9._-]/gi, '_') + '.png')}
+              className="btn-ghost border border-ink-600 justify-center w-full"
+              onClick={() => {
+                const ext = ev.path.includes('.') ? ev.path.split('.').pop()! : ev.kind === 'audio' ? 'mp3' : ev.kind === 'video' ? 'mp4' : 'bin'
+                api.files.saveCopy(ev.path, (ev.title || 'evidence').replace(/[^a-z0-9._-]/gi, '_') + '.' + ext)
+              }}
             >
               <Download size={15} /> Save copy
             </button>
-          </div>
+          )}
           <button className="btn-danger justify-center w-full" onClick={onRemove}>
             <Trash2 size={15} /> Delete
           </button>

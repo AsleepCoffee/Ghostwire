@@ -9,6 +9,7 @@ import { initVpn, shutdownVpn } from './vpn'
 import { registerBackupHandlers, maybeAutoBackup } from './backup'
 import { hardenWebContents } from './fingerprint'
 import { attachContextMenu } from './contextmenu'
+import { registerVolatileQuit } from './volatile'
 
 // Must run before app is ready.
 registerMediaScheme()
@@ -70,6 +71,7 @@ app.whenReady().then(async () => {
   await initDb()
   registerHandlers()
   registerBackupHandlers()
+  registerVolatileQuit()
   initUpdater()
   initVpn()
   maybeAutoBackup()
