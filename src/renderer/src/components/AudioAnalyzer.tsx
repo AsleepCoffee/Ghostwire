@@ -227,16 +227,6 @@ function formatTime(s: number): string {
   return `${m}:${sec.toString().padStart(2, '0')}`
 }
 
-function mimeForPath(path: string): string {
-  const ext = path.split('.').pop()?.toLowerCase() ?? ''
-  const map: Record<string, string> = {
-    mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg',
-    m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac',
-    opus: 'audio/ogg; codecs=opus', webm: 'audio/webm',
-  }
-  return map[ext] ?? 'audio/mpeg'
-}
-
 type Marker = { id: string; time: number; label: string }
 
 // ─── Component ───────────────────────────────────────────────────────────────
@@ -247,7 +237,6 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
   const waveCanvasRef = useRef<HTMLCanvasElement>(null)
   const specCanvasRef = useRef<HTMLCanvasElement>(null)
   const audioBufferRef = useRef<AudioBuffer | null>(null)
-  const objectUrlRef = useRef('')
 
   const [canvasW, setCanvasW] = useState(320)
   const waveH = standalone ? 120 : 80
@@ -284,7 +273,7 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
     return () => obs.disconnect()
   }, [])
 
-  // Load via IPC — bypasses gwmedia:// fetch limitations in the renderer
+  // Load audio + analysis data
   useEffect(() => {
     let cancelled = false
     setLoading(true)
@@ -296,8 +285,15 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
     setMorseResult(null)
     setMeta(null)
     audioBufferRef.current = null
-    if (objectUrlRef.current) { URL.revokeObjectURL(objectUrlRef.current); objectUrlRef.current = '' }
 
+    // The gwmedia:// scheme is registered as a standard privileged scheme, so the
+    // HTMLMediaElement pipeline can load it directly — unlike fetch() in the renderer.
+    if (audioRef.current) {
+      audioRef.current.src = path
+      audioRef.current.load()
+    }
+
+    // Load bytes via IPC for AudioContext analysis only (fetch() can't use gwmedia://)
     ;(async () => {
       try {
         const b64 = await api.files.readBytes(path)
@@ -305,17 +301,6 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
         if (!b64) throw new Error('File not found in media store')
 
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
-        // Set MIME type so the audio element can identify and decode the format
-        const blob = new Blob([bytes], { type: mimeForPath(path) })
-        const url = URL.createObjectURL(blob)
-        objectUrlRef.current = url
-
-        if (audioRef.current) {
-          audioRef.current.src = url
-          audioRef.current.load()
-        }
-
-        // Decode for analysis using a separate AudioContext (closed after decode)
         const audioCtx = new AudioContext()
         const audioBuf = await audioCtx.decodeAudioData(bytes.buffer.slice(0))
         await audioCtx.close()
@@ -331,7 +316,7 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
 
     return () => {
       cancelled = true
-      if (objectUrlRef.current) { URL.revokeObjectURL(objectUrlRef.current); objectUrlRef.current = '' }
+      if (audioRef.current) audioRef.current.src = ''
     }
   }, [path])
 
