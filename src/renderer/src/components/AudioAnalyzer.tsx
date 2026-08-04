@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react'
 import { Loader2, Radio, Copy, Check, Play, Pause, Volume2, Flag, X, SkipBack } from 'lucide-react'
 import { api } from '../lib/api'
 
@@ -227,20 +227,36 @@ function formatTime(s: number): string {
   return `${m}:${sec.toString().padStart(2, '0')}`
 }
 
+function mimeForPath(path: string): string {
+  const ext = path.split('.').pop()?.toLowerCase() ?? ''
+  const map: Record<string, string> = {
+    mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg',
+    m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac',
+    opus: 'audio/ogg; codecs=opus', webm: 'audio/webm',
+  }
+  return map[ext] ?? 'audio/mpeg'
+}
+
 type Marker = { id: string; time: number; label: string }
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
-export function AudioAnalyzer({ path }: { path: string }): JSX.Element {
+export function AudioAnalyzer({ path, standalone = false }: { path: string; standalone?: boolean }): JSX.Element {
   const audioRef = useRef<HTMLAudioElement>(null)
+  const waveContainerRef = useRef<HTMLDivElement>(null)
   const waveCanvasRef = useRef<HTMLCanvasElement>(null)
   const specCanvasRef = useRef<HTMLCanvasElement>(null)
   const audioBufferRef = useRef<AudioBuffer | null>(null)
   const objectUrlRef = useRef('')
 
+  const [canvasW, setCanvasW] = useState(320)
+  const waveH = standalone ? 120 : 80
+  const specH = standalone ? 220 : 140
+
   const [tab, setTab] = useState<'spectrogram' | 'morse'>('spectrogram')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [playError, setPlayError] = useState('')
   const [meta, setMeta] = useState<{ duration: number; sampleRate: number; channels: number } | null>(null)
 
   // Playback state
@@ -256,11 +272,24 @@ export function AudioAnalyzer({ path }: { path: string }): JSX.Element {
   const [morseRunning, setMorseRunning] = useState(false)
   const [copied, setCopied] = useState(false)
 
+  // Measure the waveform container width for sharp canvas rendering
+  useLayoutEffect(() => {
+    const el = waveContainerRef.current
+    if (!el) return
+    const obs = new ResizeObserver((entries) => {
+      const w = Math.floor(entries[0]?.contentRect.width ?? 0)
+      if (w > 0) setCanvasW(w)
+    })
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [])
+
   // Load via IPC — bypasses gwmedia:// fetch limitations in the renderer
   useEffect(() => {
     let cancelled = false
     setLoading(true)
     setError('')
+    setPlayError('')
     setPlaying(false)
     setCurrentTime(0)
     setDuration(0)
@@ -276,13 +305,17 @@ export function AudioAnalyzer({ path }: { path: string }): JSX.Element {
         if (!b64) throw new Error('File not found in media store')
 
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
-        const blob = new Blob([bytes])
+        // Set MIME type so the audio element can identify and decode the format
+        const blob = new Blob([bytes], { type: mimeForPath(path) })
         const url = URL.createObjectURL(blob)
         objectUrlRef.current = url
 
-        if (audioRef.current) audioRef.current.src = url
+        if (audioRef.current) {
+          audioRef.current.src = url
+          audioRef.current.load()
+        }
 
-        // Decode for analysis (separate AudioContext — closed after decode)
+        // Decode for analysis using a separate AudioContext (closed after decode)
         const audioCtx = new AudioContext()
         const audioBuf = await audioCtx.decodeAudioData(bytes.buffer.slice(0))
         await audioCtx.close()
@@ -302,7 +335,7 @@ export function AudioAnalyzer({ path }: { path: string }): JSX.Element {
     }
   }, [path])
 
-  // Draw waveform (always, on load) and spectrogram (on tab switch)
+  // Draw waveform (always, on load) and spectrogram (on tab switch or canvas resize)
   useEffect(() => {
     const buf = audioBufferRef.current
     if (!buf || loading) return
@@ -310,7 +343,7 @@ export function AudioAnalyzer({ path }: { path: string }): JSX.Element {
       if (waveCanvasRef.current) drawWaveform(waveCanvasRef.current, buf)
       if (tab === 'spectrogram' && specCanvasRef.current) drawSpectrogram(specCanvasRef.current, buf)
     })
-  }, [tab, loading])
+  }, [tab, loading, canvasW])
 
   // Seek by clicking the waveform
   const handleWaveformClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
@@ -319,6 +352,21 @@ export function AudioAnalyzer({ path }: { path: string }): JSX.Element {
     const rect = e.currentTarget.getBoundingClientRect()
     a.currentTime = Math.max(0, Math.min(duration, ((e.clientX - rect.left) / rect.width) * duration))
   }, [duration])
+
+  const togglePlay = async (): Promise<void> => {
+    const a = audioRef.current
+    if (!a) return
+    setPlayError('')
+    if (a.paused) {
+      try {
+        await a.play()
+      } catch (e) {
+        setPlayError(`Playback failed: ${(e as Error)?.message ?? String(e)}`)
+      }
+    } else {
+      a.pause()
+    }
+  }
 
   const addMarker = () => {
     const t = audioRef.current?.currentTime ?? 0
@@ -351,7 +399,7 @@ export function AudioAnalyzer({ path }: { path: string }): JSX.Element {
 
   return (
     <div className="space-y-3">
-      {/* Hidden audio element — src set imperatively after blob URL is ready */}
+      {/* Hidden audio element */}
       <audio
         ref={audioRef}
         onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
@@ -360,6 +408,10 @@ export function AudioAnalyzer({ path }: { path: string }): JSX.Element {
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onEnded={() => { setPlaying(false); setCurrentTime(0) }}
+        onError={(e) => {
+          const err = (e.currentTarget as HTMLAudioElement).error
+          setPlayError(err ? `Audio error: ${err.message}` : 'Audio element error')
+        }}
       />
 
       {loading && (
@@ -374,18 +426,25 @@ export function AudioAnalyzer({ path }: { path: string }): JSX.Element {
         </div>
       )}
 
+      {playError && (
+        <div className="text-xs text-warn bg-warn/10 rounded px-2 py-1.5">
+          {playError}
+        </div>
+      )}
+
       {!loading && !error && (
         <>
           {/* Waveform — doubles as seek bar */}
           <div
+            ref={waveContainerRef}
             className="relative cursor-col-resize select-none"
             onClick={handleWaveformClick}
             title="Click to seek"
           >
             <canvas
               ref={waveCanvasRef}
-              width={320}
-              height={80}
+              width={canvasW}
+              height={waveH}
               className="w-full rounded border border-ink-800 block"
             />
             {/* Playhead */}
@@ -420,7 +479,7 @@ export function AudioAnalyzer({ path }: { path: string }): JSX.Element {
 
               {/* Play / Pause */}
               <button
-                onClick={() => { const a = audioRef.current; if (!a) return; a.paused ? a.play() : a.pause() }}
+                onClick={togglePlay}
                 className="w-7 h-7 grid place-items-center rounded-full bg-brand/20 text-brand-glow hover:bg-brand/30 transition-colors shrink-0"
                 title={playing ? 'Pause' : 'Play'}
               >
@@ -537,8 +596,8 @@ export function AudioAnalyzer({ path }: { path: string }): JSX.Element {
             <div>
               <canvas
                 ref={specCanvasRef}
-                width={320}
-                height={140}
+                width={canvasW}
+                height={specH}
                 className="w-full rounded border border-ink-800"
               />
               <div className="text-[10px] text-slate-600 mt-0.5">

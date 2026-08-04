@@ -7,6 +7,17 @@ export interface ChangelogEntry {
 /** In-app patch notes. Newest first. Keep in sync with CHANGELOG.md. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.0.7',
+    date: '2026-08-04',
+    notes: [
+      'Audio workbench: fixed audio playback — added correct MIME type to the decoded blob (MP3/WAV/OGG/M4A/FLAC/OPUS) so the audio element can play the file correctly.',
+      'Audio workbench: play button errors are now shown inline rather than silently failing.',
+      'Audio workbench now opens full-width when you click an audio evidence item — no longer squished in the narrow detail panel. Waveform and spectrogram scale to the full available width with sharp, correctly-sized canvases.',
+      'Audio workbench: waveform and spectrogram canvas resolution is now driven by a ResizeObserver so they stay sharp at any panel width.',
+      'Critical fix: volatile mode now uses a fully isolated in-memory database and a separate media directory — the real database is never opened or touched during a volatile session, preventing accidental data loss.',
+    ]
+  },
+  {
     version: '1.0.6',
     date: '2026-08-04',
     notes: [
