@@ -10,6 +10,7 @@ let SQL: SqlJsStatic
 let db: Database
 let dbPath: string
 let saveTimer: NodeJS.Timeout | null = null
+let _volatile = false
 
 /** Locate the sql-wasm.wasm shipped inside the sql.js package. */
 function wasmPath(): string {
@@ -156,22 +157,25 @@ CREATE TABLE IF NOT EXISTS vpn_configs (
 );
 `
 
-export async function initDb(): Promise<void> {
+export async function initDb(volatile = false): Promise<void> {
+  _volatile = volatile
   SQL = await initSqlJs({ locateFile: () => wasmPath() })
 
-  const dir = app.getPath('userData')
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-  dbPath = join(dir, 'ghostwire.db')
-
-  if (existsSync(dbPath)) {
-    db = new SQL.Database(readFileSync(dbPath))
-  } else {
+  if (volatile) {
+    // Pure in-memory database — never written to disk, normal data untouched.
     db = new SQL.Database()
+    dbPath = ''
+  } else {
+    const dir = app.getPath('userData')
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+    dbPath = join(dir, 'ghostwire.db')
+    db = existsSync(dbPath) ? new SQL.Database(readFileSync(dbPath)) : new SQL.Database()
   }
+
   db.run(SCHEMA)
   migrate()
   seedTools()
-  persist(true)
+  if (!volatile) persist(true)
 }
 
 /** Whether the local DB is encrypted at rest by the app. Currently false —
@@ -217,11 +221,10 @@ export function databasePath(): string {
   return dbPath
 }
 
-/** Persist the in-memory DB to disk (debounced unless `immediate`). */
+/** Persist the in-memory DB to disk (debounced unless `immediate`). No-op in volatile mode. */
 export function persist(immediate = false): void {
-  const write = () => {
-    writeFileSync(dbPath, Buffer.from(db.export()))
-  }
+  if (_volatile) return
+  const write = () => { writeFileSync(dbPath, Buffer.from(db.export())) }
   if (immediate) {
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = null

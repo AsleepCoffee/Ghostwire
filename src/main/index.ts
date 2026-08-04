@@ -9,7 +9,7 @@ import { initVpn, shutdownVpn } from './vpn'
 import { registerBackupHandlers, maybeAutoBackup } from './backup'
 import { hardenWebContents } from './fingerprint'
 import { attachContextMenu } from './contextmenu'
-import { registerVolatileQuit, setVolatileMode } from './volatile'
+import { registerVolatileQuit, setVolatileMode, isVolatile } from './volatile'
 
 // Must run before app is ready.
 registerMediaScheme()
@@ -68,22 +68,24 @@ app.whenReady().then(async () => {
   }
 
   registerMediaProtocol()
-  await initDb()
-  registerHandlers()
-  registerBackupHandlers()
 
+  // Ask BEFORE initDb so volatile mode gets a fresh in-memory DB — the real database is never loaded or touched.
   const { response } = await dialog.showMessageBox({
     type: 'question',
     title: 'GhostWire',
     message: 'How would you like to start this session?',
     detail:
-      'Volatile mode automatically wipes all collected investigation data when you close the app — perfect for Trace Labs or any zero-footprint session.\n\nYour API keys, settings, and tool library are always preserved.',
+      'Volatile mode gives you a blank slate — a fresh, empty session. Everything is discarded when you close the app.\n\nYour API keys, settings, and tool library are always preserved and never affected.',
     buttons: ['Normal Session', 'Volatile Mode'],
     defaultId: 0,
     cancelId: 0,
     icon: join(__dirname, '../../icon.png')
   })
   setVolatileMode(response === 1)
+
+  await initDb(isVolatile())
+  registerHandlers()
+  registerBackupHandlers()
   registerVolatileQuit()
   initUpdater()
   initVpn()

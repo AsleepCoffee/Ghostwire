@@ -3,11 +3,14 @@ import { randomUUID } from 'crypto'
 import { join, extname, basename } from 'path'
 import { existsSync, mkdirSync, copyFileSync, writeFileSync, readFileSync } from 'fs'
 import { pathToFileURL } from 'url'
+import { isVolatile, volatileMediaRoot } from './volatile'
 
 const SCHEME = 'gwmedia'
 
 export function mediaRoot(): string {
-  const dir = join(app.getPath('userData'), 'media')
+  const dir = isVolatile()
+    ? volatileMediaRoot()
+    : join(app.getPath('userData'), 'media')
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
   return dir
 }
