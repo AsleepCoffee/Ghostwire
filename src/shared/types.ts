@@ -746,6 +746,8 @@ export interface OsintApi {
     dataUrl(mediaUrl: string): Promise<string | null>
     /** Save a data URL (e.g. an exported graph PNG) to a user-chosen file. Returns the path. */
     exportImage(dataUrl: string, defaultName: string): Promise<string | null>
+    /** Read a stored gwmedia:// file as a base64 string (for in-renderer decoding). */
+    readBytes(mediaUrl: string): Promise<string | null>
   }
   activity: {
     log(projectId: string, type: string, message: string): Promise<void>

@@ -1167,6 +1167,10 @@ export function registerHandlers(): void {
     return res.filePath
   })
   // Return a stored media file as a data URL (used for OCR, which needs raw bytes).
+  ipcMain.handle('files:readBytes', (_e, mediaUrl: string) => {
+    const buf = readMedia(mediaUrl)
+    return buf ? buf.toString('base64') : null
+  })
   ipcMain.handle('files:dataUrl', (_e, mediaUrl: string) => {
     const buf = readMedia(mediaUrl)
     if (!buf) return null
@@ -1265,7 +1269,7 @@ export function registerHandlers(): void {
 
   // ===== App =====
   ipcMain.handle('app:encryptionStatus', () => encryptionAvailable())
-  ipcMain.handle('app:volatileMode', () => isVolatile)
+  ipcMain.handle('app:volatileMode', () => isVolatile())
   ipcMain.handle('app:nukeData', () => {
     nukeCollectedData()
     app.relaunch()

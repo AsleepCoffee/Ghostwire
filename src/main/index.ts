@@ -1,4 +1,4 @@
-import { app, BrowserWindow, session } from 'electron'
+import { app, BrowserWindow, session, dialog } from 'electron'
 import { join } from 'path'
 import { initDb } from './db'
 import { openInAppTabs } from './browserbridge'
@@ -9,7 +9,7 @@ import { initVpn, shutdownVpn } from './vpn'
 import { registerBackupHandlers, maybeAutoBackup } from './backup'
 import { hardenWebContents } from './fingerprint'
 import { attachContextMenu } from './contextmenu'
-import { registerVolatileQuit } from './volatile'
+import { registerVolatileQuit, setVolatileMode } from './volatile'
 
 // Must run before app is ready.
 registerMediaScheme()
@@ -71,6 +71,19 @@ app.whenReady().then(async () => {
   await initDb()
   registerHandlers()
   registerBackupHandlers()
+
+  const { response } = await dialog.showMessageBox({
+    type: 'question',
+    title: 'GhostWire',
+    message: 'How would you like to start this session?',
+    detail:
+      'Volatile mode automatically wipes all collected investigation data when you close the app — perfect for Trace Labs or any zero-footprint session.\n\nYour API keys, settings, and tool library are always preserved.',
+    buttons: ['Normal Session', 'Volatile Mode'],
+    defaultId: 0,
+    cancelId: 0,
+    icon: join(__dirname, '../../icon.png')
+  })
+  setVolatileMode(response === 1)
   registerVolatileQuit()
   initUpdater()
   initVpn()

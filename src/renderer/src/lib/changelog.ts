@@ -7,6 +7,27 @@ export interface ChangelogEntry {
 /** In-app patch notes. Newest first. Keep in sync with CHANGELOG.md. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.0.6',
+    date: '2026-08-04',
+    notes: [
+      'Volatile mode is now a startup prompt — each time GhostWire launches a dialog asks whether to run a Normal or Volatile (zero-footprint) session. No more command-line flag needed.',
+      'Audio workbench: fixed audio files failing to load in the Evidence Board ("Failed to fetch" error caused by a limitation with the gwmedia:// scheme in Electron\'s renderer). Files now load reliably via IPC.',
+      'Audio workbench: the waveform doubles as a seek bar — click anywhere to jump to that position. A red playhead tracks playback in real time.',
+      'Audio workbench: custom play/pause/restart controls with current time display, volume slider, and speed selector (0.5× – 2×).',
+      'Audio workbench: flag timestamps — drop a yellow marker at any moment during playback, add a note, and click to jump back. Markers appear on the waveform.'
+    ]
+  },
+  {
+    version: '1.0.5',
+    date: '2026-08-04',
+    notes: [
+      'Trace Labs / volatile mode — launch with --volatile to automatically wipe all collected investigation data (projects, evidence, notes, boards, personas, media) when you close the app. API keys, settings and your tool library are always preserved.',
+      'Nuke collected data — a "Wipe all investigation data" button in Settings → Data that clears everything in one step and restarts.',
+      'Audio file evidence — drag in or paste MP3/WAV/OGG files; the Evidence Board shows a waveform, spectrogram, and Morse code decoder for audio exhibits.',
+      'Trace Labs theme added to the theme selector.'
+    ]
+  },
+  {
     version: '1.0.4',
     date: '2026-07-16',
     notes: [

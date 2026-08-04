@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
-import { Loader2, Radio, Copy, Check } from 'lucide-react'
+import { useEffect, useRef, useState, useCallback } from 'react'
+import { Loader2, Radio, Copy, Check, Play, Pause, Volume2, Flag, X, SkipBack } from 'lucide-react'
 import { api } from '../lib/api'
 
-// Cooley-Tukey radix-2 FFT (in-place)
+// ─── FFT / DSP helpers ───────────────────────────────────────────────────────
+
 function fft(re: Float64Array, im: Float64Array): void {
   const n = re.length
   for (let i = 1, j = 0; i < n; i++) {
@@ -44,7 +45,8 @@ function hann(n: number): Float64Array {
   return w
 }
 
-// International Morse Code table
+// ─── Morse ───────────────────────────────────────────────────────────────────
+
 const MORSE_TABLE: Record<string, string> = {
   '.-': 'A', '-...': 'B', '-.-.': 'C', '-..': 'D', '.': 'E',
   '..-.': 'F', '--.': 'G', '....': 'H', '..': 'I', '.---': 'J',
@@ -65,12 +67,8 @@ function decodeMorse(code: string): string {
     .trim()
     .split('   ')
     .map((word) =>
-      word
-        .trim()
-        .split(' ')
-        .filter(Boolean)
-        .map((sym) => MORSE_TABLE[sym] ?? '?')
-        .join('')
+      word.trim().split(' ').filter(Boolean)
+        .map((sym) => MORSE_TABLE[sym] ?? '?').join('')
     )
     .join(' ')
     .trim()
@@ -79,67 +77,75 @@ function decodeMorse(code: string): string {
 function detectMorse(samples: Float32Array, sampleRate: number): { code: string; text: string; unit: number } {
   const windowMs = 12
   const hopSamples = Math.max(1, Math.floor((windowMs / 1000) * sampleRate))
-
-  // RMS envelope
   const rms: number[] = []
   for (let i = 0; i + hopSamples <= samples.length; i += hopSamples) {
     let sum = 0
     for (let j = i; j < i + hopSamples; j++) sum += samples[j] * samples[j]
     rms.push(Math.sqrt(sum / hopSamples))
   }
-
   const maxRms = Math.max(...rms)
   if (maxRms < 0.001) return { code: '', text: '(silence — no signal)', unit: 0 }
-
   const threshold = maxRms * 0.25
-
-  // On/off segments
   type Seg = { on: boolean; dur: number }
   const segs: Seg[] = []
   let curOn = rms[0] > threshold
   let runLen = 1
   for (let i = 1; i < rms.length; i++) {
     const isOn = rms[i] > threshold
-    if (isOn !== curOn) {
-      segs.push({ on: curOn, dur: runLen * windowMs })
-      curOn = isOn
-      runLen = 1
-    } else {
-      runLen++
-    }
+    if (isOn !== curOn) { segs.push({ on: curOn, dur: runLen * windowMs }); curOn = isOn; runLen = 1 }
+    else runLen++
   }
   if (runLen > 0) segs.push({ on: curOn, dur: runLen * windowMs })
-
   const onDurs = segs.filter((s) => s.on).map((s) => s.dur)
   if (onDurs.length === 0) return { code: '', text: '(no signal pulses detected)', unit: 0 }
-
-  // Unit = shortest on-segment (dot duration), clamped
   const unit = Math.max(20, Math.min(...onDurs))
-
   let code = ''
   for (const seg of segs) {
-    if (seg.on) {
-      code += seg.dur < unit * 2 ? '.' : '-'
-    } else {
+    if (seg.on) code += seg.dur < unit * 2 ? '.' : '-'
+    else {
       if (seg.dur > unit * 5) code += '   '
       else if (seg.dur > unit * 1.5) code += ' '
     }
   }
-
   code = code.trim()
-  const text = decodeMorse(code)
-  return { code, text, unit }
+  return { code, text: decodeMorse(code), unit }
 }
 
-// Viridis-inspired color map: dark purple → blue → teal → green-yellow
+// ─── Canvas drawing ───────────────────────────────────────────────────────────
+
+function drawWaveform(canvas: HTMLCanvasElement, buf: AudioBuffer): void {
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  const { width, height } = canvas
+  ctx.fillStyle = '#070c18'
+  ctx.fillRect(0, 0, width, height)
+  const data = buf.getChannelData(0)
+  const step = Math.max(1, Math.floor(data.length / width))
+  const mid = height / 2
+  ctx.strokeStyle = '#1e2d3d'
+  ctx.lineWidth = 1
+  ctx.beginPath(); ctx.moveTo(0, mid); ctx.lineTo(width, mid); ctx.stroke()
+  ctx.strokeStyle = '#38bdf8'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  for (let x = 0; x < width; x++) {
+    let mn = 0, mx = 0
+    const start = x * step
+    const end = Math.min(start + step, data.length)
+    for (let j = start; j < end; j++) {
+      if (data[j] < mn) mn = data[j]
+      if (data[j] > mx) mx = data[j]
+    }
+    ctx.moveTo(x + 0.5, mid + mn * mid * 0.88)
+    ctx.lineTo(x + 0.5, mid + mx * mid * 0.88)
+  }
+  ctx.stroke()
+}
+
 function spectrogramColor(v: number): [number, number, number] {
   const stops: [number, [number, number, number]][] = [
-    [0.0, [10, 5, 25]],
-    [0.2, [40, 20, 120]],
-    [0.4, [30, 100, 160]],
-    [0.6, [30, 170, 130]],
-    [0.8, [130, 210, 70]],
-    [1.0, [253, 231, 37]],
+    [0.0, [10, 5, 25]], [0.2, [40, 20, 120]], [0.4, [30, 100, 160]],
+    [0.6, [30, 170, 130]], [0.8, [130, 210, 70]], [1.0, [253, 231, 37]],
   ]
   for (let i = 1; i < stops.length; i++) {
     const [t0, c0] = stops[i - 1]
@@ -156,63 +162,19 @@ function spectrogramColor(v: number): [number, number, number] {
   return [253, 231, 37]
 }
 
-function drawWaveform(canvas: HTMLCanvasElement, buf: AudioBuffer): void {
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return
-  const { width, height } = canvas
-  ctx.fillStyle = '#070c18'
-  ctx.fillRect(0, 0, width, height)
-
-  const data = buf.getChannelData(0)
-  const step = Math.max(1, Math.floor(data.length / width))
-  const mid = height / 2
-
-  // Center line
-  ctx.strokeStyle = '#1e2d3d'
-  ctx.lineWidth = 1
-  ctx.beginPath()
-  ctx.moveTo(0, mid)
-  ctx.lineTo(width, mid)
-  ctx.stroke()
-
-  // Waveform (min/max per column for accuracy)
-  ctx.strokeStyle = '#38bdf8'
-  ctx.lineWidth = 1
-  ctx.beginPath()
-  for (let x = 0; x < width; x++) {
-    let mn = 0
-    let mx = 0
-    const start = x * step
-    const end = Math.min(start + step, data.length)
-    for (let j = start; j < end; j++) {
-      if (data[j] < mn) mn = data[j]
-      if (data[j] > mx) mx = data[j]
-    }
-    const y1 = mid + mn * mid * 0.88
-    const y2 = mid + mx * mid * 0.88
-    ctx.moveTo(x + 0.5, y1)
-    ctx.lineTo(x + 0.5, y2)
-  }
-  ctx.stroke()
-}
-
 function drawSpectrogram(canvas: HTMLCanvasElement, audioBuf: AudioBuffer): void {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   const { width, height } = canvas
   ctx.fillStyle = '#070c18'
   ctx.fillRect(0, 0, width, height)
-
   const samples = audioBuf.getChannelData(0)
   const sampleRate = audioBuf.sampleRate
   const fftSize = 1024
   const hannWin = hann(fftSize)
   const hopSize = Math.max(1, Math.floor(samples.length / width))
-  // Show 0 Hz → min(4 kHz, Nyquist)
   const maxFreqHz = Math.min(sampleRate / 2, 4000)
   const binCount = Math.floor((fftSize / 2) * (maxFreqHz / (sampleRate / 2)))
-
-  // Pre-compute all columns and find global max for normalization
   const allMags: Float64Array[] = []
   let globalMax = 1e-10
   for (let col = 0; col < width; col++) {
@@ -231,26 +193,19 @@ function drawSpectrogram(canvas: HTMLCanvasElement, audioBuf: AudioBuffer): void
     }
     allMags.push(mags)
   }
-
-  // Draw
   const imgData = ctx.createImageData(1, height)
   for (let col = 0; col < width; col++) {
     const mags = allMags[col]
     for (let row = 0; row < height; row++) {
       const bin = Math.floor(((height - 1 - row) / height) * binCount)
       const normalized = Math.min(1, mags[bin] / globalMax)
-      const logVal = Math.log10(1 + normalized * 9) // log scale
+      const logVal = Math.log10(1 + normalized * 9)
       const [r, g, b] = spectrogramColor(logVal)
       const idx = row * 4
-      imgData.data[idx] = r
-      imgData.data[idx + 1] = g
-      imgData.data[idx + 2] = b
-      imgData.data[idx + 3] = 255
+      imgData.data[idx] = r; imgData.data[idx + 1] = g; imgData.data[idx + 2] = b; imgData.data[idx + 3] = 255
     }
     ctx.putImageData(imgData, col, 0)
   }
-
-  // Frequency axis labels
   ctx.fillStyle = 'rgba(148,163,184,0.7)'
   ctx.font = '9px monospace'
   const freqLabels = [500, 1000, 2000, 3000, 4000].filter((f) => f <= maxFreqHz)
@@ -263,67 +218,121 @@ function drawSpectrogram(canvas: HTMLCanvasElement, audioBuf: AudioBuffer): void
   }
 }
 
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+function formatTime(s: number): string {
+  if (!isFinite(s) || s < 0) return '0:00'
+  const m = Math.floor(s / 60)
+  const sec = Math.floor(s % 60)
+  return `${m}:${sec.toString().padStart(2, '0')}`
+}
+
+type Marker = { id: string; time: number; label: string }
+
+// ─── Component ───────────────────────────────────────────────────────────────
+
 export function AudioAnalyzer({ path }: { path: string }): JSX.Element {
-  const [tab, setTab] = useState<'waveform' | 'spectrogram' | 'morse'>('waveform')
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [morseResult, setMorseResult] = useState<{ code: string; text: string; unit: number } | null>(null)
-  const [morseRunning, setMorseRunning] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const audioRef = useRef<HTMLAudioElement>(null)
   const waveCanvasRef = useRef<HTMLCanvasElement>(null)
   const specCanvasRef = useRef<HTMLCanvasElement>(null)
   const audioBufferRef = useRef<AudioBuffer | null>(null)
+  const objectUrlRef = useRef('')
+
+  const [tab, setTab] = useState<'spectrogram' | 'morse'>('spectrogram')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [meta, setMeta] = useState<{ duration: number; sampleRate: number; channels: number } | null>(null)
 
+  // Playback state
+  const [playing, setPlaying] = useState(false)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const [volume, setVolume] = useState(1)
+  const [speed, setSpeed] = useState(1)
+  const [markers, setMarkers] = useState<Marker[]>([])
+
+  // Analysis state
+  const [morseResult, setMorseResult] = useState<{ code: string; text: string; unit: number } | null>(null)
+  const [morseRunning, setMorseRunning] = useState(false)
+  const [copied, setCopied] = useState(false)
+
+  // Load via IPC — bypasses gwmedia:// fetch limitations in the renderer
   useEffect(() => {
     let cancelled = false
     setLoading(true)
     setError('')
+    setPlaying(false)
+    setCurrentTime(0)
+    setDuration(0)
     setMorseResult(null)
     setMeta(null)
     audioBufferRef.current = null
+    if (objectUrlRef.current) { URL.revokeObjectURL(objectUrlRef.current); objectUrlRef.current = '' }
+
     ;(async () => {
       try {
-        const resp = await fetch(path)
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
-        const arrayBuf = await resp.arrayBuffer()
+        const b64 = await api.files.readBytes(path)
         if (cancelled) return
+        if (!b64) throw new Error('File not found in media store')
+
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+        const blob = new Blob([bytes])
+        const url = URL.createObjectURL(blob)
+        objectUrlRef.current = url
+
+        if (audioRef.current) audioRef.current.src = url
+
+        // Decode for analysis (separate AudioContext — closed after decode)
         const audioCtx = new AudioContext()
-        const audioBuf = await audioCtx.decodeAudioData(arrayBuf)
+        const audioBuf = await audioCtx.decodeAudioData(bytes.buffer.slice(0))
         await audioCtx.close()
         if (cancelled) return
+
         audioBufferRef.current = audioBuf
         setMeta({ duration: audioBuf.duration, sampleRate: audioBuf.sampleRate, channels: audioBuf.numberOfChannels })
         setLoading(false)
       } catch (e) {
-        if (!cancelled) {
-          setError(String((e as Error)?.message ?? e))
-          setLoading(false)
-        }
+        if (!cancelled) { setError(String((e as Error)?.message ?? e)); setLoading(false) }
       }
     })()
-    return () => { cancelled = true }
+
+    return () => {
+      cancelled = true
+      if (objectUrlRef.current) { URL.revokeObjectURL(objectUrlRef.current); objectUrlRef.current = '' }
+    }
   }, [path])
 
-  // Redraw canvas when tab becomes visible or audio loads
+  // Draw waveform (always, on load) and spectrogram (on tab switch)
   useEffect(() => {
     const buf = audioBufferRef.current
     if (!buf || loading) return
     requestAnimationFrame(() => {
-      if (tab === 'waveform' && waveCanvasRef.current) drawWaveform(waveCanvasRef.current, buf)
+      if (waveCanvasRef.current) drawWaveform(waveCanvasRef.current, buf)
       if (tab === 'spectrogram' && specCanvasRef.current) drawSpectrogram(specCanvasRef.current, buf)
     })
   }, [tab, loading])
 
-  const runMorse = (): void => {
+  // Seek by clicking the waveform
+  const handleWaveformClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    const a = audioRef.current
+    if (!a || !duration) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    a.currentTime = Math.max(0, Math.min(duration, ((e.clientX - rect.left) / rect.width) * duration))
+  }, [duration])
+
+  const addMarker = () => {
+    const t = audioRef.current?.currentTime ?? 0
+    setMarkers((ms) => [...ms, { id: `${Date.now()}`, time: t, label: '' }])
+  }
+
+  const runMorse = () => {
     const buf = audioBufferRef.current
     if (!buf) return
     setMorseRunning(true)
     setMorseResult(null)
     setTimeout(() => {
       try {
-        const result = detectMorse(buf.getChannelData(0), buf.sampleRate)
-        setMorseResult(result)
+        setMorseResult(detectMorse(buf.getChannelData(0), buf.sampleRate))
       } catch {
         setMorseResult({ code: '', text: '(analysis failed)', unit: 0 })
       } finally {
@@ -332,20 +341,25 @@ export function AudioAnalyzer({ path }: { path: string }): JSX.Element {
     }, 16)
   }
 
-  const copyText = async (text: string): Promise<void> => {
+  const copyText = async (text: string) => {
     await api.clipboard.writeText(text)
     setCopied(true)
     setTimeout(() => setCopied(false), 1500)
   }
 
+  const progress = duration > 0 ? (currentTime / duration) * 100 : 0
+
   return (
     <div className="space-y-3">
-      {/* Native audio player */}
+      {/* Hidden audio element — src set imperatively after blob URL is ready */}
       <audio
-        src={path}
-        controls
-        className="w-full rounded"
-        style={{ height: '36px', accentColor: '#38bdf8' }}
+        ref={audioRef}
+        onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+        onDurationChange={(e) => setDuration(e.currentTarget.duration)}
+        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => { setPlaying(false); setCurrentTime(0) }}
       />
 
       {loading && (
@@ -362,9 +376,148 @@ export function AudioAnalyzer({ path }: { path: string }): JSX.Element {
 
       {!loading && !error && (
         <>
-          {/* Tab bar */}
+          {/* Waveform — doubles as seek bar */}
+          <div
+            className="relative cursor-col-resize select-none"
+            onClick={handleWaveformClick}
+            title="Click to seek"
+          >
+            <canvas
+              ref={waveCanvasRef}
+              width={320}
+              height={80}
+              className="w-full rounded border border-ink-800 block"
+            />
+            {/* Playhead */}
+            {duration > 0 && (
+              <div
+                className="absolute top-0 bottom-0 w-px bg-red-400/80 pointer-events-none"
+                style={{ left: `${progress}%` }}
+              />
+            )}
+            {/* Markers */}
+            {markers.map((m) => (
+              <div
+                key={m.id}
+                className="absolute top-0 bottom-0 w-px bg-yellow-400/70 pointer-events-none"
+                style={{ left: `${duration > 0 ? (m.time / duration) * 100 : 0}%` }}
+                title={m.label || formatTime(m.time)}
+              />
+            ))}
+          </div>
+
+          {/* Playback controls */}
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              {/* Restart */}
+              <button
+                onClick={() => { if (audioRef.current) { audioRef.current.currentTime = 0 } }}
+                className="text-slate-500 hover:text-slate-300 transition-colors"
+                title="Restart"
+              >
+                <SkipBack size={13} />
+              </button>
+
+              {/* Play / Pause */}
+              <button
+                onClick={() => { const a = audioRef.current; if (!a) return; a.paused ? a.play() : a.pause() }}
+                className="w-7 h-7 grid place-items-center rounded-full bg-brand/20 text-brand-glow hover:bg-brand/30 transition-colors shrink-0"
+                title={playing ? 'Pause' : 'Play'}
+              >
+                {playing ? <Pause size={13} /> : <Play size={13} />}
+              </button>
+
+              {/* Time */}
+              <span className="text-[11px] font-mono text-slate-400 tabular-nums shrink-0">
+                {formatTime(currentTime)} / {formatTime(duration)}
+              </span>
+
+              {/* Flag current time */}
+              <button
+                onClick={addMarker}
+                className="ml-auto flex items-center gap-1 text-[10px] text-slate-500 hover:text-yellow-400 border border-ink-600 hover:border-yellow-400/40 rounded px-1.5 py-0.5 transition-colors"
+                title="Flag this timestamp"
+              >
+                <Flag size={10} /> Flag
+              </button>
+            </div>
+
+            {/* Volume + Speed */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="flex items-center gap-1.5">
+                <Volume2 size={11} className="text-slate-500 shrink-0" />
+                <input
+                  type="range" min="0" max="1" step="0.05" value={volume}
+                  onChange={(e) => {
+                    const v = +e.target.value
+                    setVolume(v)
+                    if (audioRef.current) audioRef.current.volume = v
+                  }}
+                  className="flex-1 h-1 accent-sky-400"
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] text-slate-500 shrink-0">Speed</span>
+                <select
+                  value={speed}
+                  onChange={(e) => {
+                    const s = +e.target.value
+                    setSpeed(s)
+                    if (audioRef.current) audioRef.current.playbackRate = s
+                  }}
+                  className="flex-1 bg-ink-900 text-[11px] text-slate-300 border border-ink-700 rounded px-1 py-0.5"
+                >
+                  {[0.5, 0.75, 1, 1.25, 1.5, 2].map((v) => (
+                    <option key={v} value={v}>{v}×</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Marker list */}
+          {markers.length > 0 && (
+            <div className="space-y-1 pt-1 border-t border-ink-700">
+              <div className="flex items-center justify-between">
+                <span className="label !mb-0 text-yellow-500/80">Flagged timestamps</span>
+                <button
+                  onClick={() => setMarkers([])}
+                  className="text-[10px] text-slate-600 hover:text-danger transition-colors"
+                >
+                  clear all
+                </button>
+              </div>
+              {[...markers].sort((a, b) => a.time - b.time).map((m, i) => (
+                <div key={m.id} className="flex items-center gap-1.5 text-xs">
+                  <button
+                    className="font-mono text-sky-400 hover:text-sky-300 shrink-0 text-[11px] tabular-nums"
+                    onClick={() => { if (audioRef.current) audioRef.current.currentTime = m.time }}
+                    title="Jump to"
+                  >
+                    {formatTime(m.time)}
+                  </button>
+                  <input
+                    value={m.label}
+                    onChange={(e) =>
+                      setMarkers((ms) => ms.map((mm, ii) => ii === i ? { ...mm, label: e.target.value } : mm))
+                    }
+                    placeholder="add note…"
+                    className="flex-1 bg-transparent text-slate-300 outline-none text-[11px] min-w-0 border-b border-transparent focus:border-ink-600 placeholder:text-slate-600"
+                  />
+                  <button
+                    onClick={() => setMarkers((ms) => ms.filter((mm) => mm.id !== m.id))}
+                    className="text-slate-600 hover:text-danger shrink-0 transition-colors"
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Analysis tabs */}
           <div className="flex gap-0 border-b border-ink-700">
-            {(['waveform', 'spectrogram', 'morse'] as const).map((t) => (
+            {(['spectrogram', 'morse'] as const).map((t) => (
               <button
                 key={t}
                 className={`px-3 py-1.5 text-xs font-medium border-b-2 -mb-px transition-colors ${
@@ -374,33 +527,25 @@ export function AudioAnalyzer({ path }: { path: string }): JSX.Element {
                 }`}
                 onClick={() => setTab(t)}
               >
-                {t === 'waveform' ? 'Waveform' : t === 'spectrogram' ? 'Spectrogram' : 'Morse Decode'}
+                {t === 'spectrogram' ? 'Spectrogram' : 'Morse Decode'}
               </button>
             ))}
           </div>
 
-          {/* Waveform */}
-          <div style={{ display: tab === 'waveform' ? 'block' : 'none' }}>
-            <canvas
-              ref={waveCanvasRef}
-              width={320}
-              height={90}
-              className="w-full rounded border border-ink-800"
-            />
-          </div>
-
           {/* Spectrogram */}
-          <div style={{ display: tab === 'spectrogram' ? 'block' : 'none' }}>
-            <canvas
-              ref={specCanvasRef}
-              width={320}
-              height={140}
-              className="w-full rounded border border-ink-800"
-            />
-            <div className="text-[10px] text-slate-600 mt-0.5">
-              Time → / Frequency ↑ (0 – {Math.min((meta?.sampleRate ?? 8000) / 2, 4000).toLocaleString()} Hz)
+          {tab === 'spectrogram' && (
+            <div>
+              <canvas
+                ref={specCanvasRef}
+                width={320}
+                height={140}
+                className="w-full rounded border border-ink-800"
+              />
+              <div className="text-[10px] text-slate-600 mt-0.5">
+                Time → / Frequency ↑ (0 – {Math.min((meta?.sampleRate ?? 8000) / 2, 4000).toLocaleString()} Hz)
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Morse decoder */}
           {tab === 'morse' && (
@@ -438,7 +583,7 @@ export function AudioAnalyzer({ path }: { path: string }): JSX.Element {
                       {morseResult.text && !morseResult.text.startsWith('(') && (
                         <button
                           className="ml-auto flex items-center gap-1 text-[10px] text-slate-500 hover:text-slate-300"
-                          onClick={() => copyText(morseResult.text)}
+                          onClick={() => copyText(morseResult!.text)}
                           title="Copy decoded text"
                         >
                           {copied ? <Check size={10} className="text-ok" /> : <Copy size={10} />}
@@ -451,7 +596,7 @@ export function AudioAnalyzer({ path }: { path: string }): JSX.Element {
                     </div>
                   </div>
                   <p className="text-[11px] text-slate-600">
-                    Threshold-based — if the result is garbled, try normalizing the audio volume or removing noise before re-decoding.
+                    Threshold-based — if the result is garbled, try normalizing the audio volume or lowering playback speed before re-decoding.
                   </p>
                 </div>
               )}
@@ -460,7 +605,7 @@ export function AudioAnalyzer({ path }: { path: string }): JSX.Element {
 
           {/* File metadata */}
           {meta && (
-            <div className="text-[11px] text-slate-500 flex gap-3 flex-wrap">
+            <div className="text-[11px] text-slate-500 flex gap-3 flex-wrap border-t border-ink-700 pt-2">
               <span>{meta.duration.toFixed(2)} s</span>
               <span>{(meta.sampleRate / 1000).toFixed(1)} kHz</span>
               <span>{meta.channels}ch</span>

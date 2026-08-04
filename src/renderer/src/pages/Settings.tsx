@@ -519,12 +519,10 @@ export function Settings(): JSX.Element {
                   <Icon name="Ghost" size={16} className="text-brand-glow" /> Volatile mode (Trace Labs)
                 </h3>
                 <p className="text-sm text-slate-400">
-                  Launch GhostWire with the <code className="text-accent">--volatile</code> flag to
-                  automatically wipe all collected data when the app closes — no manual cleanup needed.
-                  Perfect for Trace Labs competitions or any session where you want zero footprint.
-                </p>
-                <p className="text-[11px] text-slate-500 mt-2">
-                  Example shortcut target: <code className="text-slate-400">GhostWire.exe --volatile</code>
+                  Each time GhostWire starts, a prompt asks whether to run in volatile mode.
+                  Choosing <strong className="text-slate-300">Volatile Mode</strong> automatically wipes all
+                  collected investigation data when you close the app — no manual cleanup needed.
+                  Perfect for Trace Labs competitions or any zero-footprint session.
                 </p>
               </div>
             </section>

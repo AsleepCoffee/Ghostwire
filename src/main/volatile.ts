@@ -3,8 +3,10 @@ import { join } from 'path'
 import { existsSync, rmSync } from 'fs'
 import { all, run, persist } from './db'
 
-/** True when the app was launched with the --volatile flag (Trace Labs / ephemeral session mode). */
-export const isVolatile: boolean = process.argv.includes('--volatile')
+/** True when the user chose volatile mode at the startup prompt. */
+let _isVolatile = false
+export const isVolatile = (): boolean => _isVolatile
+export function setVolatileMode(value: boolean): void { _isVolatile = value }
 
 /** Settings keys that survive a data wipe (API keys, appearance, backup config, etc.). */
 const PRESERVED_SETTINGS = new Set([
@@ -81,7 +83,7 @@ export function nukeCollectedData(): void {
  * in volatile mode. Call once during app startup.
  */
 export function registerVolatileQuit(): void {
-  if (!isVolatile) return
+  if (!_isVolatile) return
   app.on('before-quit', () => {
     nukeCollectedData()
   })

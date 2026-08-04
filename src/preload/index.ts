@@ -76,7 +76,8 @@ const api: OsintApi = {
     exif: (mediaUrl) => ipcRenderer.invoke('files:exif', mediaUrl),
     docMeta: (mediaUrl) => ipcRenderer.invoke('files:docMeta', mediaUrl),
     dataUrl: (mediaUrl) => ipcRenderer.invoke('files:dataUrl', mediaUrl),
-    exportImage: (dataUrl, defaultName) => ipcRenderer.invoke('files:exportImage', dataUrl, defaultName)
+    exportImage: (dataUrl, defaultName) => ipcRenderer.invoke('files:exportImage', dataUrl, defaultName),
+    readBytes: (mediaUrl) => ipcRenderer.invoke('files:readBytes', mediaUrl)
   },
   activity: {
     log: (projectId, type, message) => ipcRenderer.invoke('activity:log', projectId, type, message),
