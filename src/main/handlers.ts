@@ -4,6 +4,7 @@ import { randomUUID, createHash } from 'crypto'
 import { existsSync, mkdirSync, writeFileSync, copyFileSync, unlinkSync, readFileSync } from 'fs'
 import { join, dirname, basename } from 'path'
 import { all, get, run, encryptionAvailable } from './db'
+import { isVolatile, nukeCollectedData } from './volatile'
 import { exportAllNotes, writeNote } from './export'
 import exifr from 'exifr'
 import AdmZip from 'adm-zip'
@@ -818,7 +819,7 @@ export function registerHandlers(): void {
     const id = randomUUID()
     run(
       'INSERT INTO evidence (id,projectId,kind,path,sourceUrl,title,sha256,capturedAt,note) VALUES (?,?,?,?,?,?,?,?,?)',
-      [id, payload.projectId ?? null, mime.startsWith('image/') ? 'image' : 'file', path, '', name, sha, now(), '']
+      [id, payload.projectId ?? null, mime.startsWith('image/') ? 'image' : mime.startsWith('audio/') ? 'audio' : mime.startsWith('video/') ? 'video' : 'file', path, '', name, sha, now(), '']
     )
     logActivity(payload.projectId, 'evidence', `Added file: ${name}`)
     return mapEvidence(get('SELECT * FROM evidence WHERE id = ?', [id])!)
@@ -1264,6 +1265,12 @@ export function registerHandlers(): void {
 
   // ===== App =====
   ipcMain.handle('app:encryptionStatus', () => encryptionAvailable())
+  ipcMain.handle('app:volatileMode', () => isVolatile)
+  ipcMain.handle('app:nukeData', () => {
+    nukeCollectedData()
+    app.relaunch()
+    app.exit(0)
+  })
 
   // ===== Window controls (frameless title bar) =====
   ipcMain.on('win:minimize', (e) => BrowserWindow.fromWebContents(e.sender)?.minimize())

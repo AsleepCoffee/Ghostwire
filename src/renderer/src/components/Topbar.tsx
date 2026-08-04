@@ -9,6 +9,7 @@ const NO_DRAG = { WebkitAppRegion: 'no-drag' } as unknown as CSSProperties
 import { useOpenInBrowser } from '../lib/browserBus'
 import { useSettings } from '../lib/settings'
 import { api, type Project } from '../lib/api'
+import { useVolatileMode } from './TitleBar'
 
 export function Topbar(): JSX.Element {
   const [q, setQ] = useState('')
@@ -17,6 +18,7 @@ export function Topbar(): JSX.Element {
   const openInBrowser = useOpenInBrowser()
   const { settings, update } = useSettings()
   const loc = useLocation()
+  const volatile = useVolatileMode()
 
   useEffect(() => {
     api.win.isMaximized().then(setMaximized)
@@ -102,7 +104,16 @@ export function Topbar(): JSX.Element {
       {/* In GhostWire mode the dedicated title strip is hidden, so the window
           controls live here at the top-right — in line with the rest of the bar. */}
       {ghost && (
-        <div className="absolute right-1 top-0 h-full flex items-stretch" style={NO_DRAG}>
+        <div className="absolute right-1 top-0 h-full flex items-center" style={NO_DRAG}>
+          {volatile && (
+            <span
+              className="mr-2 px-1.5 py-0.5 rounded text-[10px] font-bold tracking-widest uppercase bg-danger/20 text-danger border border-danger/40"
+              title="Volatile mode — all collected data will be wiped when the app closes"
+            >
+              VOLATILE
+            </span>
+          )}
+        <div className="h-full flex items-stretch">
           <button onClick={() => api.win.minimize()} className="w-11 grid place-items-center text-slate-400 hover:bg-ink-700/60 hover:text-slate-100 transition-colors" title="Minimize">
             <Minus size={15} />
           </button>
@@ -112,6 +123,7 @@ export function Topbar(): JSX.Element {
           <button onClick={() => api.win.close()} className="w-11 grid place-items-center text-slate-400 hover:bg-danger hover:text-white transition-colors" title="Close">
             <X size={16} />
           </button>
+        </div>
         </div>
       )}
     </header>

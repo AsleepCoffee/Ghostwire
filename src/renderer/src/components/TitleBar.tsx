@@ -4,6 +4,12 @@ import { api } from '../lib/api'
 import { useSettings } from '../lib/settings'
 import iconUrl from '../assets/icon.png'
 
+export function useVolatileMode(): boolean {
+  const [volatile, setVolatile] = useState(false)
+  useEffect(() => { api.app.isVolatileMode().then(setVolatile) }, [])
+  return volatile
+}
+
 // -webkit-app-region isn't in the CSSProperties type; declare small helpers.
 const DRAG = { WebkitAppRegion: 'drag' } as unknown as CSSProperties
 const NO_DRAG = { WebkitAppRegion: 'no-drag' } as unknown as CSSProperties
@@ -14,6 +20,7 @@ const NO_DRAG = { WebkitAppRegion: 'no-drag' } as unknown as CSSProperties
 export function TitleBar(): JSX.Element | null {
   const { settings } = useSettings()
   const [maximized, setMaximized] = useState(false)
+  const volatile = useVolatileMode()
 
   useEffect(() => {
     api.win.isMaximized().then(setMaximized)
@@ -30,6 +37,15 @@ export function TitleBar(): JSX.Element | null {
       <div className="flex items-center gap-2 px-3">
         <img src={iconUrl} alt="" className="w-4 h-4 rounded-sm" />
         <span className="text-xs font-semibold text-slate-300 tracking-wide">GhostWire</span>
+        {volatile && (
+          <span
+            className="px-1.5 py-0.5 rounded text-[10px] font-bold tracking-widest uppercase bg-danger/20 text-danger border border-danger/40"
+            title="Volatile mode — all collected data will be wiped when the app closes"
+            style={NO_DRAG}
+          >
+            VOLATILE
+          </span>
+        )}
       </div>
       <div className="flex-1" />
       <div className="flex items-stretch self-stretch" style={NO_DRAG}>

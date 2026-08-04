@@ -501,6 +501,32 @@ export function Settings(): JSX.Element {
                   )}
                 </li>
               </ul>
+
+              <div className="mt-6 pt-5 border-t border-ink-700">
+                <h3 className="font-semibold text-slate-100 mb-1 flex items-center gap-2">
+                  <Icon name="Flame" size={16} className="text-danger" /> Nuke collected data
+                </h3>
+                <p className="text-sm text-slate-400 mb-3">
+                  Permanently delete all investigations, evidence, notes, link charts, personas, and
+                  captured media. Your API keys, appearance settings, VPN configs, and OSINT tool
+                  library are kept. GhostWire will restart.
+                </p>
+                <NukeButton />
+              </div>
+
+              <div className="mt-5 pt-5 border-t border-ink-700">
+                <h3 className="font-semibold text-slate-100 mb-1 flex items-center gap-2">
+                  <Icon name="Ghost" size={16} className="text-brand-glow" /> Volatile mode (Trace Labs)
+                </h3>
+                <p className="text-sm text-slate-400">
+                  Launch GhostWire with the <code className="text-accent">--volatile</code> flag to
+                  automatically wipe all collected data when the app closes — no manual cleanup needed.
+                  Perfect for Trace Labs competitions or any session where you want zero footprint.
+                </p>
+                <p className="text-[11px] text-slate-500 mt-2">
+                  Example shortcut target: <code className="text-slate-400">GhostWire.exe --volatile</code>
+                </p>
+              </div>
             </section>
           )}
 
@@ -672,6 +698,44 @@ function BackupSection({ flash }: { flash: (m: string) => void }): JSX.Element {
         </div>
       </div>
     </section>
+  )
+}
+
+function NukeButton(): JSX.Element {
+  const confirm = useConfirm()
+  const [busy, setBusy] = useState(false)
+
+  const handleNuke = async (): Promise<void> => {
+    const step1 = await confirm({
+      title: 'Nuke all collected data?',
+      message:
+        'This permanently deletes every investigation, piece of evidence, note, link chart, persona, and captured media file. Your API keys, appearance settings, VPN configs, and OSINT tool library are kept.\n\nGhostWire will restart when done. This cannot be undone.',
+      confirmText: 'Yes, delete everything',
+      danger: true
+    })
+    if (!step1) return
+
+    const step2 = await confirm({
+      title: 'Are you absolutely sure?',
+      message: 'This is your last chance. All collected data will be permanently destroyed.',
+      confirmText: 'Nuke it',
+      danger: true
+    })
+    if (!step2) return
+
+    setBusy(true)
+    await api.app.nukeData()
+  }
+
+  return (
+    <button
+      className="btn-ghost border border-danger/50 text-danger hover:bg-danger hover:text-white hover:border-danger transition-colors"
+      onClick={handleNuke}
+      disabled={busy}
+    >
+      {busy ? <Loader2 size={16} className="animate-spin" /> : <Icon name="Flame" size={16} />}
+      Nuke collected data
+    </button>
   )
 }
 

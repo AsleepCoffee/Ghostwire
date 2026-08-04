@@ -546,7 +546,7 @@ export interface EvidenceArtifact {
 export interface Evidence {
   id: string
   projectId: string | null
-  kind: 'screenshot' | 'image' | 'file'
+  kind: 'screenshot' | 'image' | 'file' | 'audio' | 'video'
   /** gwmedia:// url to the stored artifact. */
   path: string
   sourceUrl?: string
@@ -828,6 +828,10 @@ export interface OsintApi {
     version(): Promise<string>
     /** Whether the local database is encrypted at rest by the OS keystore. */
     encryptionStatus(): Promise<boolean>
+    /** True when the app was launched with --volatile (ephemeral session). */
+    isVolatileMode(): Promise<boolean>
+    /** Wipe all collected data (keeps API keys + settings), then restart. */
+    nukeData(): Promise<void>
   }
   win: {
     minimize(): void
