@@ -256,7 +256,6 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [playError, setPlayError] = useState('')
-  const [audioSrc, setAudioSrc] = useState('')
   const [meta, setMeta] = useState<{ duration: number; sampleRate: number; channels: number } | null>(null)
 
   // Playback state
@@ -293,11 +292,18 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
     setPlaying(false)
     setCurrentTime(0)
     setDuration(0)
-    setAudioSrc('')
     setMorseResult(null)
     setMeta(null)
     audioBufferRef.current = null
-    if (audioRef.current) audioRef.current.pause()
+
+    // Reset the audio element cleanly — removeAttribute avoids the transient
+    // empty-string-src that would trigger "URL safety check" on the page URL.
+    const el = audioRef.current
+    if (el) {
+      el.pause()
+      el.removeAttribute('src')
+      el.load()
+    }
 
     ;(async () => {
       try {
@@ -305,9 +311,12 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
         if (cancelled) return
         if (!b64) throw new Error('File not found in media store')
 
-        // data: URLs are always safe for media elements — no gwmedia:// URL safety check,
-        // no CSP issues, no cross-origin restriction in either dev or production.
-        setAudioSrc(`data:${mimeForPath(path)};base64,${b64}`)
+        // Set src imperatively + call load() so the element re-attempts loading
+        // from a clean state. data: URL is always safe — no scheme safety check.
+        if (audioRef.current) {
+          audioRef.current.src = `data:${mimeForPath(path)};base64,${b64}`
+          audioRef.current.load()
+        }
 
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
         const audioCtx = new AudioContext()
@@ -390,10 +399,9 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
 
   return (
     <div className="space-y-3">
-      {/* data: URL bypasses Chromium's gwmedia:// URL safety check entirely */}
+      {/* src is managed imperatively — never set via JSX to avoid transient empty-src errors */}
       <audio
         ref={audioRef}
-        src={audioSrc}
         onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
         onDurationChange={(e) => setDuration(e.currentTarget.duration)}
         onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
@@ -401,7 +409,10 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
         onPause={() => setPlaying(false)}
         onEnded={() => { setPlaying(false); setCurrentTime(0) }}
         onError={(e) => {
-          const err = (e.currentTarget as HTMLAudioElement).error
+          const el = e.currentTarget as HTMLAudioElement
+          // Only surface errors for our data URL — ignore reset/empty-src noise
+          if (!el.src.startsWith('data:')) return
+          const err = el.error
           setPlayError(err ? `Audio error: ${err.message}` : 'Audio element error')
         }}
       />
