@@ -7,6 +7,13 @@ export interface ChangelogEntry {
 /** In-app patch notes. Newest first. Keep in sync with CHANGELOG.md. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.0.11',
+    date: '2026-08-04',
+    notes: [
+      'Audio workbench: fixed audio playback — the previous fix still hit a Chromium URL safety check because React briefly set src="" (empty string) on the audio element, which the browser resolves to the page base URL. Now the src is managed imperatively: the element is reset with removeAttribute("src") + load(), then the data: URL is assigned directly and load() is called again to start from a clean state.',
+    ]
+  },
+  {
     version: '1.0.10',
     date: '2026-08-04',
     notes: [
