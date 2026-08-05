@@ -7,6 +7,13 @@ export interface ChangelogEntry {
 /** In-app patch notes. Newest first. Keep in sync with CHANGELOG.md. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.0.12',
+    date: '2026-08-04',
+    notes: [
+      'Audio workbench: fixed audio playback — root cause found. The Content Security Policy had no media-src directive, so it inherited from default-src \'self\' which blocks data:, blob:, and gwmedia:// for audio/video elements. Chromium surfaces CSP blocks on media loads as "Media load rejected by URL safety check". Added media-src \'self\' data: blob: gwmedia: to the CSP.',
+    ]
+  },
+  {
     version: '1.0.11',
     date: '2026-08-04',
     notes: [
