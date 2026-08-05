@@ -75,7 +75,8 @@ function decodeMorse(code: string): string {
 }
 
 function detectMorse(samples: Float32Array, sampleRate: number): { code: string; text: string; unit: number } {
-  const windowMs = 12
+  // 10 ms RMS windows
+  const windowMs = 10
   const hopSamples = Math.max(1, Math.floor((windowMs / 1000) * sampleRate))
   const rms: number[] = []
   for (let i = 0; i + hopSamples <= samples.length; i += hopSamples) {
@@ -83,28 +84,60 @@ function detectMorse(samples: Float32Array, sampleRate: number): { code: string;
     for (let j = i; j < i + hopSamples; j++) sum += samples[j] * samples[j]
     rms.push(Math.sqrt(sum / hopSamples))
   }
+
   const maxRms = Math.max(...rms)
   if (maxRms < 0.001) return { code: '', text: '(silence — no signal)', unit: 0 }
-  const threshold = maxRms * 0.25
+
+  // Triangle-kernel smoothing (weights 1-2-3-2-1) to kill transient noise spikes
+  const smooth: number[] = rms.map((_, i) => {
+    let s = 0, w = 0
+    for (let k = -2; k <= 2; k++) {
+      const wk = 3 - Math.abs(k)
+      s += rms[Math.max(0, Math.min(rms.length - 1, i + k))] * wk
+      w += wk
+    }
+    return s / w
+  })
+
+  // Threshold: 30th-percentile (noise floor) + 35% of the remaining dynamic range
+  const sortedSmooth = [...smooth].sort((a, b) => a - b)
+  const noiseFloor = sortedSmooth[Math.floor(sortedSmooth.length * 0.30)]
+  const threshold = noiseFloor + (maxRms - noiseFloor) * 0.35
+
+  // Build on/off segments
   type Seg = { on: boolean; dur: number }
   const segs: Seg[] = []
-  let curOn = rms[0] > threshold
+  let curOn = smooth[0] > threshold
   let runLen = 1
-  for (let i = 1; i < rms.length; i++) {
-    const isOn = rms[i] > threshold
+  for (let i = 1; i < smooth.length; i++) {
+    const isOn = smooth[i] > threshold
     if (isOn !== curOn) { segs.push({ on: curOn, dur: runLen * windowMs }); curOn = isOn; runLen = 1 }
     else runLen++
   }
   if (runLen > 0) segs.push({ on: curOn, dur: runLen * windowMs })
-  const onDurs = segs.filter((s) => s.on).map((s) => s.dur)
+
+  // Filter noise: ignore "on" pulses shorter than 25 ms when computing unit duration.
+  // Without this, a single 10 ms noise window drives Math.min() to 10→20 ms,
+  // collapsing the timing grid so every real pulse looks like a dah.
+  const MIN_NOISE_MS = 25
+  const onDurs = segs.filter(s => s.on && s.dur >= MIN_NOISE_MS).map(s => s.dur)
   if (onDurs.length === 0) return { code: '', text: '(no signal pulses detected)', unit: 0 }
-  const unit = Math.max(20, Math.min(...onDurs))
+
+  // Unit = shortest real pulse after noise filtering, minimum 40 ms (~30 WPM)
+  const unit = Math.max(40, Math.min(...onDurs))
+
+  // Build Morse code with standard timing:
+  //   dit/dah boundary  : 2× unit  (dahs are 3× dits)
+  //   letter-gap        : > 2× unit (inter-element gaps are 1× unit)
+  //   word-gap          : > 6× unit (letter gaps are 3× unit)
   let code = ''
   for (const seg of segs) {
-    if (seg.on) code += seg.dur < unit * 2 ? '.' : '-'
-    else {
-      if (seg.dur > unit * 5) code += '   '
-      else if (seg.dur > unit * 1.5) code += ' '
+    if (seg.on) {
+      if (seg.dur < MIN_NOISE_MS) continue  // skip noise pulses
+      code += seg.dur < unit * 2 ? '.' : '-'
+    } else {
+      if (seg.dur > unit * 6) code += '   '
+      else if (seg.dur > unit * 2) code += ' '
     }
   }
   code = code.trim()

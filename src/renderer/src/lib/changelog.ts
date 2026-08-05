@@ -7,6 +7,13 @@ export interface ChangelogEntry {
 /** In-app patch notes. Newest first. Keep in sync with CHANGELOG.md. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.0.13',
+    date: '2026-08-04',
+    notes: [
+      'Morse decoder: fixed the unit-duration detection that made every pulse decode as T (dah). Root cause: a single 10 ms noise window drove Math.min() to 20 ms, collapsing the timing grid. Fix: 5-tap triangle-kernel smoothing on the RMS, percentile-based noise-floor threshold (30th percentile + 35% of dynamic range), and noise-pulse filtering (< 25 ms pulses excluded before computing unit). Also fixed gap thresholds to standard Morse timing: letter gap > 2× unit, word gap > 6× unit.',
+    ]
+  },
+  {
     version: '1.0.12',
     date: '2026-08-04',
     notes: [
