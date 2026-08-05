@@ -79,6 +79,9 @@ const api: OsintApi = {
     exportImage: (dataUrl, defaultName) => ipcRenderer.invoke('files:exportImage', dataUrl, defaultName),
     readBytes: (mediaUrl) => ipcRenderer.invoke('files:readBytes', mediaUrl)
   },
+  audio: {
+    transcribe: (mediaUrl) => ipcRenderer.invoke('audio:transcribe', mediaUrl)
+  },
   activity: {
     log: (projectId, type, message) => ipcRenderer.invoke('activity:log', projectId, type, message),
     list: (projectId) => ipcRenderer.invoke('activity:list', projectId)

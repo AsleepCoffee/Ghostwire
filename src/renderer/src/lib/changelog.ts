@@ -7,6 +7,14 @@ export interface ChangelogEntry {
 /** In-app patch notes. Newest first. Keep in sync with CHANGELOG.md. */
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.0.14',
+    date: '2026-08-04',
+    notes: [
+      'Audio workbench: Morse decoder upgraded to frequency-domain analysis — carrier frequency is auto-detected via FFT, then Goertzel narrowband energy extraction isolates the CW tone from speech/noise before thresholding. Fixes incorrect decoding on mixed-audio files (e.g. a voicemail with spoken content followed by a Morse code tone). Detected carrier frequency is shown alongside unit duration.',
+      'Audio workbench: added Transcribe tab — sends the audio file to OpenAI Whisper (whisper-1) for speech-to-text. Requires an OpenAI API key in Settings → API Keys.',
+    ]
+  },
+  {
     version: '1.0.13',
     date: '2026-08-04',
     notes: [

@@ -1171,6 +1171,47 @@ export function registerHandlers(): void {
     const buf = readMedia(mediaUrl)
     return buf ? buf.toString('base64') : null
   })
+
+  // Transcribe a gwmedia:// audio file via OpenAI Whisper.
+  ipcMain.handle('audio:transcribe', async (_e, mediaUrl: string): Promise<{ text: string } | { error: string }> => {
+    const key = getSettings().apiKeys?.openai
+    if (!key) return { error: 'OpenAI API key not configured — add it in Settings → API Keys.' }
+    const buf = readMedia(mediaUrl)
+    if (!buf) return { error: 'Audio file not found.' }
+
+    const ext = (mediaUrl.split('.').pop() ?? 'mp3').toLowerCase()
+    const mimeMap: Record<string, string> = {
+      mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4',
+      ogg: 'audio/ogg', flac: 'audio/flac', webm: 'audio/webm'
+    }
+    const mime = mimeMap[ext] ?? 'audio/mpeg'
+
+    // Build multipart/form-data manually — more reliable than FormData in main process
+    const boundary = `GhostWire${Date.now().toString(36)}`
+    const parts: Buffer[] = [
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\nwhisper-1\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="audio.${ext}"\r\nContent-Type: ${mime}\r\n\r\n`),
+      buf,
+      Buffer.from(`\r\n--${boundary}--\r\n`)
+    ]
+    const body = Buffer.concat(parts)
+
+    try {
+      const res = await net.fetch('https://api.openai.com/v1/audio/transcriptions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${key}`,
+          'Content-Type': `multipart/form-data; boundary=${boundary}`
+        },
+        body: new Uint8Array(body) as unknown as ArrayBuffer
+      })
+      if (!res.ok) return { error: `Whisper API error ${res.status}: ${await res.text()}` }
+      const data = await res.json() as { text: string }
+      return { text: data.text ?? '' }
+    } catch (e) {
+      return { error: String((e as Error)?.message ?? e) }
+    }
+  })
   ipcMain.handle('files:dataUrl', (_e, mediaUrl: string) => {
     const buf = readMedia(mediaUrl)
     if (!buf) return null

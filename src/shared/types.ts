@@ -749,6 +749,10 @@ export interface OsintApi {
     /** Read a stored gwmedia:// file as a base64 string (for in-renderer decoding). */
     readBytes(mediaUrl: string): Promise<string | null>
   }
+  audio: {
+    /** Transcribe a gwmedia:// audio file via OpenAI Whisper. */
+    transcribe(mediaUrl: string): Promise<{ text: string } | { error: string }>
+  }
   activity: {
     log(projectId: string, type: string, message: string): Promise<void>
     list(projectId: string): Promise<Activity[]>

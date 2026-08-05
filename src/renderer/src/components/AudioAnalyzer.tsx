@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react'
-import { Loader2, Radio, Copy, Check, Play, Pause, Volume2, Flag, X, SkipBack } from 'lucide-react'
+import { Loader2, Radio, Copy, Check, Play, Pause, Volume2, Flag, X, SkipBack, Mic } from 'lucide-react'
 import { api } from '../lib/api'
 
 // ─── FFT / DSP helpers ───────────────────────────────────────────────────────
@@ -74,37 +74,74 @@ function decodeMorse(code: string): string {
     .trim()
 }
 
-function detectMorse(samples: Float32Array, sampleRate: number): { code: string; text: string; unit: number } {
-  // 10 ms RMS windows
-  const windowMs = 10
-  const hopSamples = Math.max(1, Math.floor((windowMs / 1000) * sampleRate))
-  const rms: number[] = []
-  for (let i = 0; i + hopSamples <= samples.length; i += hopSamples) {
-    let sum = 0
-    for (let j = i; j < i + hopSamples; j++) sum += samples[j] * samples[j]
-    rms.push(Math.sqrt(sum / hopSamples))
+// Find dominant CW carrier frequency in the 200–3000 Hz band.
+function findCarrierHz(samples: Float32Array, sampleRate: number): number {
+  const fftSize = 4096
+  const bins = new Float64Array(fftSize / 2)
+  const re = new Float64Array(fftSize)
+  const im = new Float64Array(fftSize)
+  const numFrames = Math.floor(samples.length / fftSize)
+  if (numFrames === 0) return 700
+  for (let f = 0; f < numFrames; f++) {
+    for (let i = 0; i < fftSize; i++) { re[i] = samples[f * fftSize + i]; im[i] = 0 }
+    fft(re, im)
+    for (let i = 0; i < fftSize / 2; i++) bins[i] += re[i] * re[i] + im[i] * im[i]
   }
+  const minBin = Math.ceil(200 * fftSize / sampleRate)
+  const maxBin = Math.floor(3000 * fftSize / sampleRate)
+  let peak = minBin
+  for (let i = minBin + 1; i <= maxBin && i < bins.length; i++) {
+    if (bins[i] > bins[peak]) peak = i
+  }
+  return Math.round((peak * sampleRate) / fftSize)
+}
 
-  const maxRms = Math.max(...rms)
-  if (maxRms < 0.001) return { code: '', text: '(silence — no signal)', unit: 0 }
+// Goertzel algorithm: energy at exactly targetHz for each windowSamples-sized frame.
+// Vastly more selective than broadband RMS — speech energy at 700 Hz is near zero.
+function goertzelEnergy(samples: Float32Array, targetHz: number, sampleRate: number, winSamples: number): number[] {
+  const k = Math.round(winSamples * targetHz / sampleRate)
+  const omega = (2 * Math.PI * k) / winSamples
+  const coeff = 2 * Math.cos(omega)
+  const out: number[] = []
+  for (let start = 0; start + winSamples <= samples.length; start += winSamples) {
+    let s1 = 0, s2 = 0
+    for (let i = start; i < start + winSamples; i++) {
+      const s0 = samples[i] + coeff * s1 - s2; s2 = s1; s1 = s0
+    }
+    out.push(s1 * s1 + s2 * s2 - coeff * s1 * s2)
+  }
+  return out
+}
 
-  // Triangle-kernel smoothing (weights 1-2-3-2-1) to kill transient noise spikes
-  const smooth: number[] = rms.map((_, i) => {
+function detectMorse(buf: AudioBuffer): { code: string; text: string; unit: number; carrierHz: number } {
+  const samples = buf.getChannelData(0)
+  const sampleRate = buf.sampleRate
+  const windowMs = 10
+  const winSamples = Math.max(1, Math.floor((windowMs / 1000) * sampleRate))
+
+  // Auto-detect CW carrier, then measure energy only at that frequency.
+  // Eliminates broadband speech energy that poisoned the previous RMS approach.
+  const carrierHz = findCarrierHz(samples, sampleRate)
+  const energy = goertzelEnergy(samples, carrierHz, sampleRate, winSamples)
+
+  const maxE = Math.max(...energy)
+  if (maxE < 1e-8) return { code: '', text: '(silence — no signal)', unit: 0, carrierHz }
+
+  // Triangle-kernel smoothing (1-2-3-2-1 weights)
+  const smooth = energy.map((_, i) => {
     let s = 0, w = 0
     for (let k = -2; k <= 2; k++) {
       const wk = 3 - Math.abs(k)
-      s += rms[Math.max(0, Math.min(rms.length - 1, i + k))] * wk
-      w += wk
+      s += energy[Math.max(0, Math.min(energy.length - 1, i + k))] * wk; w += wk
     }
     return s / w
   })
 
-  // Threshold: 30th-percentile (noise floor) + 35% of the remaining dynamic range
-  const sortedSmooth = [...smooth].sort((a, b) => a - b)
-  const noiseFloor = sortedSmooth[Math.floor(sortedSmooth.length * 0.30)]
-  const threshold = noiseFloor + (maxRms - noiseFloor) * 0.35
+  // Threshold: 30th-percentile noise floor + 35% of dynamic range above it
+  const sorted = [...smooth].sort((a, b) => a - b)
+  const floor = sorted[Math.floor(sorted.length * 0.30)]
+  const threshold = floor + (maxE - floor) * 0.35
 
-  // Build on/off segments
   type Seg = { on: boolean; dur: number }
   const segs: Seg[] = []
   let curOn = smooth[0] > threshold
@@ -116,24 +153,16 @@ function detectMorse(samples: Float32Array, sampleRate: number): { code: string;
   }
   if (runLen > 0) segs.push({ on: curOn, dur: runLen * windowMs })
 
-  // Filter noise: ignore "on" pulses shorter than 25 ms when computing unit duration.
-  // Without this, a single 10 ms noise window drives Math.min() to 10→20 ms,
-  // collapsing the timing grid so every real pulse looks like a dah.
   const MIN_NOISE_MS = 25
   const onDurs = segs.filter(s => s.on && s.dur >= MIN_NOISE_MS).map(s => s.dur)
-  if (onDurs.length === 0) return { code: '', text: '(no signal pulses detected)', unit: 0 }
+  if (onDurs.length === 0) return { code: '', text: '(no signal pulses detected)', unit: 0, carrierHz }
 
-  // Unit = shortest real pulse after noise filtering, minimum 40 ms (~30 WPM)
   const unit = Math.max(40, Math.min(...onDurs))
 
-  // Build Morse code with standard timing:
-  //   dit/dah boundary  : 2× unit  (dahs are 3× dits)
-  //   letter-gap        : > 2× unit (inter-element gaps are 1× unit)
-  //   word-gap          : > 6× unit (letter gaps are 3× unit)
   let code = ''
   for (const seg of segs) {
     if (seg.on) {
-      if (seg.dur < MIN_NOISE_MS) continue  // skip noise pulses
+      if (seg.dur < MIN_NOISE_MS) continue
       code += seg.dur < unit * 2 ? '.' : '-'
     } else {
       if (seg.dur > unit * 6) code += '   '
@@ -141,7 +170,7 @@ function detectMorse(samples: Float32Array, sampleRate: number): { code: string;
     }
   }
   code = code.trim()
-  return { code, text: decodeMorse(code), unit }
+  return { code, text: decodeMorse(code), unit, carrierHz }
 }
 
 // ─── Canvas drawing ───────────────────────────────────────────────────────────
@@ -285,7 +314,7 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
   const waveH = standalone ? 120 : 80
   const specH = standalone ? 220 : 140
 
-  const [tab, setTab] = useState<'spectrogram' | 'morse'>('spectrogram')
+  const [tab, setTab] = useState<'spectrogram' | 'morse' | 'transcribe'>('spectrogram')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [playError, setPlayError] = useState('')
@@ -300,8 +329,11 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
   const [markers, setMarkers] = useState<Marker[]>([])
 
   // Analysis state
-  const [morseResult, setMorseResult] = useState<{ code: string; text: string; unit: number } | null>(null)
+  const [morseResult, setMorseResult] = useState<{ code: string; text: string; unit: number; carrierHz: number } | null>(null)
   const [morseRunning, setMorseRunning] = useState(false)
+  const [transcript, setTranscript] = useState<string | null>(null)
+  const [transcribing, setTranscribing] = useState(false)
+  const [transcriptError, setTranscriptError] = useState('')
   const [copied, setCopied] = useState(false)
 
   // Measure the waveform container width for sharp canvas rendering
@@ -326,6 +358,8 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
     setCurrentTime(0)
     setDuration(0)
     setMorseResult(null)
+    setTranscript(null)
+    setTranscriptError('')
     setMeta(null)
     audioBufferRef.current = null
 
@@ -413,13 +447,25 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
     setMorseResult(null)
     setTimeout(() => {
       try {
-        setMorseResult(detectMorse(buf.getChannelData(0), buf.sampleRate))
+        setMorseResult(detectMorse(buf))
       } catch {
-        setMorseResult({ code: '', text: '(analysis failed)', unit: 0 })
+        setMorseResult({ code: '', text: '(analysis failed)', unit: 0, carrierHz: 0 })
       } finally {
         setMorseRunning(false)
       }
     }, 16)
+  }
+
+  const runTranscribe = async () => {
+    setTranscribing(true)
+    setTranscriptError('')
+    const result = await api.audio.transcribe(path)
+    if ('error' in result) {
+      setTranscriptError(result.error)
+    } else {
+      setTranscript(result.text)
+    }
+    setTranscribing(false)
   }
 
   const copyText = async (text: string) => {
@@ -612,7 +658,7 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
 
           {/* Analysis tabs */}
           <div className="flex gap-0 border-b border-ink-700">
-            {(['spectrogram', 'morse'] as const).map((t) => (
+            {(['spectrogram', 'morse', 'transcribe'] as const).map((t) => (
               <button
                 key={t}
                 className={`px-3 py-1.5 text-xs font-medium border-b-2 -mb-px transition-colors ${
@@ -622,7 +668,7 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
                 }`}
                 onClick={() => setTab(t)}
               >
-                {t === 'spectrogram' ? 'Spectrogram' : 'Morse Decode'}
+                {t === 'spectrogram' ? 'Spectrogram' : t === 'morse' ? 'Morse Decode' : 'Transcribe'}
               </button>
             ))}
           </div>
@@ -662,8 +708,11 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
               {morseResult && (
                 <div className="space-y-2">
                   {morseResult.unit > 0 && (
-                    <div className="text-[11px] text-slate-500">
-                      Detected unit duration: ~{morseResult.unit} ms
+                    <div className="text-[11px] text-slate-500 flex gap-3">
+                      <span>Unit: ~{morseResult.unit} ms</span>
+                      {morseResult.carrierHz > 0 && (
+                        <span>Carrier: ~{morseResult.carrierHz} Hz</span>
+                      )}
                     </div>
                   )}
                   <div>
@@ -693,6 +742,49 @@ export function AudioAnalyzer({ path, standalone = false }: { path: string; stan
                   <p className="text-[11px] text-slate-600">
                     Threshold-based — if the result is garbled, try normalizing the audio volume or lowering playback speed before re-decoding.
                   </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Transcribe */}
+          {tab === 'transcribe' && (
+            <div className="space-y-3">
+              <p className="text-[11px] text-slate-500">
+                Transcribes speech to text using OpenAI Whisper. Requires an OpenAI API key configured in Settings → API Keys.
+              </p>
+              <button
+                className="btn-ghost border border-ink-600 text-xs w-full justify-center disabled:opacity-50"
+                onClick={runTranscribe}
+                disabled={transcribing}
+              >
+                {transcribing
+                  ? <><Loader2 size={13} className="animate-spin" /> Transcribing…</>
+                  : <><Mic size={13} /> Transcribe Audio</>}
+              </button>
+
+              {transcriptError && (
+                <div className="text-[11px] text-danger bg-danger/10 rounded p-2">{transcriptError}</div>
+              )}
+
+              {transcript !== null && !transcriptError && (
+                <div className="space-y-1">
+                  <div className="label flex items-center gap-2">
+                    Transcript
+                    {transcript && (
+                      <button
+                        className="ml-auto flex items-center gap-1 text-[10px] text-slate-500 hover:text-slate-300"
+                        onClick={() => copyText(transcript!)}
+                        title="Copy transcript"
+                      >
+                        {copied ? <Check size={10} className="text-ok" /> : <Copy size={10} />}
+                        {copied ? 'Copied' : 'Copy'}
+                      </button>
+                    )}
+                  </div>
+                  <div className="text-sm text-slate-200 bg-ink-950 rounded p-2 min-h-[2rem] whitespace-pre-wrap leading-relaxed">
+                    {transcript || '(no speech detected)'}
+                  </div>
                 </div>
               )}
             </div>
