@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Fingerprint, X, ChevronRight, Copy, Check, Globe, ExternalLink } from 'lucide-react'
+import { Fingerprint, X, ChevronRight, Copy, Check, Globe, ExternalLink, PenLine } from 'lucide-react'
 import { usePersonaDock } from '../lib/dock'
 import { useOpenInBrowser } from '../lib/browserBus'
 import { useSettings } from '../lib/settings'
@@ -263,6 +263,8 @@ export function InvestigationDock(): JSX.Element | null {
   const { panelRef, panelState, onHeaderMouseDown, onLeftResizeMouseDown, onBottomResizeMouseDown } = useDockPanel()
 
   const [evidence, setEvidence] = useState<Evidence[]>([])
+  const [noteInput, setNoteInput] = useState('')
+  const [noteSaved, setNoteSaved] = useState(false)
   const activeId = settings.activeProjectId ?? null
   useEffect(() => {
     if (!activeId) {
@@ -273,6 +275,18 @@ export function InvestigationDock(): JSX.Element | null {
     api.projects.get(activeId).then(setProject)
     api.evidence.list(activeId).then(setEvidence)
   }, [activeId, projectOpen])
+
+  const saveQuickNote = async (): Promise<void> => {
+    if (!noteInput.trim() || !project) return
+    const ts = new Date().toLocaleString()
+    const entry = `[${ts}] ${noteInput.trim()}`
+    const updated = { ...project, known: project.known ? `${project.known}\n${entry}` : entry }
+    await api.projects.save(updated)
+    setProject(updated)
+    setNoteInput('')
+    setNoteSaved(true)
+    setTimeout(() => setNoteSaved(false), 1500)
+  }
 
   if (!project) return null
   const cfg = PROJECT_TYPES[project.type]
@@ -394,6 +408,25 @@ export function InvestigationDock(): JSX.Element | null {
             </div>
           </div>
         )}
+
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-widest text-slate-500 mb-1.5">Quick note</div>
+          <textarea
+            className="w-full rounded-md bg-ink-800 border border-ink-700 text-xs text-slate-200 p-2 resize-none placeholder:text-slate-600 focus:outline-none focus:border-ink-500"
+            rows={3}
+            placeholder="Jot a quick note..."
+            value={noteInput}
+            onChange={(e) => setNoteInput(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void saveQuickNote() }}
+          />
+          <button
+            className="btn-ghost border border-ink-600 text-xs w-full justify-center mt-1 disabled:opacity-40"
+            disabled={!noteInput.trim()}
+            onClick={() => void saveQuickNote()}
+          >
+            {noteSaved ? <><Check size={12} /> Saved to background</> : <><PenLine size={12} /> Save note</>}
+          </button>
+        </div>
       </div>
       <div className="px-3 py-2 border-t border-ink-700 text-[10px] text-slate-600 shrink-0">Active investigation — captures & evidence file here.</div>
     </aside>
