@@ -701,6 +701,7 @@ export interface OsintApi {
     get(id: string): Promise<Persona | null>
     save(p: Partial<Persona>): Promise<Persona>
     remove(id: string): Promise<void>
+    exportHtml(): Promise<string | null>
   }
   notes: {
     list(): Promise<Note[]>

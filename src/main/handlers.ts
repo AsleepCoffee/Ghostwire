@@ -12,7 +12,7 @@ import { pickImage, saveDataUrl, saveMediaBytes, resolveMediaPath, mediaFileUrl,
 import { testAllTools } from './toolcheck'
 import { testApiKey } from './apitest'
 import { createMailbox, listMessages, getMessage } from './mail'
-import { buildHtmlReport, buildPrintReport, buildDocxHtml, type ReportData } from './report'
+import { buildHtmlReport, buildPrintReport, buildDocxHtml, buildPersonaHtmlReport, type ReportData } from './report'
 import HTMLtoDOCX from 'html-to-docx'
 import { openInAppTabs } from './browserbridge'
 import sherlockData from './sherlock.json'
@@ -976,6 +976,32 @@ export function registerHandlers(): void {
   })
   ipcMain.handle('personas:remove', (_e, id: string) => {
     run('DELETE FROM personas WHERE id = ?', [id])
+  })
+
+  ipcMain.handle('personas:exportHtml', async () => {
+    const personas = all('SELECT * FROM personas ORDER BY updatedAt DESC').map(mapPersona)
+    const rows = personas.map((p) => {
+      let avatarDataUri: string | null = null
+      if (p.avatarPath) {
+        const buf = readMedia(p.avatarPath)
+        if (buf) {
+          const ext = (p.avatarPath.split('.').pop() ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
+          const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'gif' ? 'image/gif' : 'image/jpeg'
+          avatarDataUri = `data:${mime};base64,${buf.toString('base64')}`
+        }
+      }
+      return { ...p, avatarDataUri }
+    })
+    const html = buildPersonaHtmlReport(rows, { logo: reportLogo(), branded: true })
+    const win = BrowserWindow.getFocusedWindow()
+    const res = await dialog.showSaveDialog(win!, {
+      title: 'Export sock puppets',
+      defaultPath: 'sock-puppets.html',
+      filters: [{ name: 'HTML', extensions: ['html'] }]
+    })
+    if (res.canceled || !res.filePath) return null
+    writeFileSync(res.filePath, html, 'utf-8')
+    return res.filePath
   })
 
   // ===== Notes =====

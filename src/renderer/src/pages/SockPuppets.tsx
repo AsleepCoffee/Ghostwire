@@ -22,7 +22,8 @@ import {
   CheckCircle2,
   Check,
   Circle,
-  Dices
+  Dices,
+  FileDown
 } from 'lucide-react'
 import {
   api,
@@ -239,6 +240,9 @@ export function SockPuppets(): JSX.Element {
               ))}
             </select>
           </div>
+          <button className="btn-ghost border border-ink-600" onClick={() => api.personas.exportHtml()} title="Export all personas to a self-contained HTML file">
+            <FileDown size={16} /> Export HTML
+          </button>
           <button className="btn-primary" onClick={() => setEditing({ ...EMPTY })}>
             <Plus size={16} /> New Persona
           </button>

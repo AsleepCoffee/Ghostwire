@@ -35,7 +35,8 @@ const api: OsintApi = {
     list: () => ipcRenderer.invoke('personas:list'),
     get: (id) => ipcRenderer.invoke('personas:get', id),
     save: (p) => ipcRenderer.invoke('personas:save', p),
-    remove: (id) => ipcRenderer.invoke('personas:remove', id)
+    remove: (id) => ipcRenderer.invoke('personas:remove', id),
+    exportHtml: () => ipcRenderer.invoke('personas:exportHtml')
   },
   notes: {
     list: () => ipcRenderer.invoke('notes:list'),
