@@ -113,6 +113,18 @@ app.whenReady().then(async () => {
     // Right-click menu: add images to evidence, reverse search, copy/paste.
     attachContextMenu(contents)
 
+    // Intercept Ctrl+F / Cmd+F inside any embedded webview and forward it to
+    // the main window's renderer so the in-app find bar opens. The renderer-side
+    // before-input-event DOM event is unreliable; the main-process WebContents
+    // event is the authoritative hook.
+    contents.on('before-input-event', (_e, input) => {
+      if (input.type === 'keyDown' && input.key === 'f' && (input.control || input.meta)) {
+        _e.preventDefault()
+        const win = BrowserWindow.getAllWindows()[0]
+        if (win && !win.isDestroyed()) win.webContents.send('browser:findOpen')
+      }
+    })
+
     // Neutralize WebAuthn/passkeys inside embedded sign-up flows (e.g. X/Twitter)
     // so sites don't pop the Windows Hello / security-key dialog and instead
     // offer regular password sign-up. Injected early on every navigation.

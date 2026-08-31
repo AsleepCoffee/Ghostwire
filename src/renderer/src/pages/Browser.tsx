@@ -470,36 +470,28 @@ export function Browser(): JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [regionMode])
 
-  // Open find bar on Ctrl+F / Cmd+F when the main window has focus (e.g. address bar).
+  // Open find bar on Ctrl+F / Cmd+F.
+  // Two sources: (1) window keydown when the address bar / UI has focus;
+  // (2) main-process IPC when the keystroke originates inside a webview
+  //     (webview key events never bubble to window, so the main process
+  //     intercepts them via webContents.before-input-event and sends this IPC).
+  const openFindBar = useCallback((): void => {
+    setFindOpen(true)
+    setTimeout(() => findInputRef.current?.select(), 0)
+  }, [])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
         e.preventDefault()
-        setFindOpen(true)
-        setTimeout(() => findInputRef.current?.select(), 0)
+        openFindBar()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [openFindBar])
 
-  // Intercept Ctrl+F from inside the active webview — keyboard events fired
-  // inside a <webview> never bubble to the main window, so before-input-event
-  // is the only way to catch them while the user is browsing a page.
-  useEffect(() => {
-    const wv = refs.current.get(activeId)
-    if (!wv) return
-    const onInput = (e: Event): void => {
-      const ev = e as unknown as { input: { type: string; key: string; control: boolean; meta: boolean } }
-      if (ev.input.type === 'keyDown' && ev.input.key === 'f' && (ev.input.control || ev.input.meta)) {
-        e.preventDefault()
-        setFindOpen(true)
-        setTimeout(() => findInputRef.current?.select(), 0)
-      }
-    }
-    wv.addEventListener('before-input-event', onInput as EventListener)
-    return () => wv.removeEventListener('before-input-event', onInput as EventListener)
-  }, [activeId])
+  useEffect(() => api.browser.onFindOpen(openFindBar), [openFindBar])
 
   const closeFindBar = (): void => {
     setFindOpen(false)

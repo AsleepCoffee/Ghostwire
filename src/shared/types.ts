@@ -765,6 +765,8 @@ export interface OsintApi {
   browser: {
     /** Subscribe to main-process requests to open URLs as in-app browser tabs. */
     onOpen(cb: (urls: string[]) => void): () => void
+    /** Subscribe to Ctrl+F / Cmd+F intercepted inside any embedded webview. */
+    onFindOpen(cb: () => void): () => void
     /** Forensic full-page screenshot of a webview's whole scrollable page (CDP). */
     captureFullPage(
       webContentsId: number

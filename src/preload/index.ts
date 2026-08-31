@@ -96,6 +96,11 @@ const api: OsintApi = {
       ipcRenderer.on('browser:open', listener as never)
       return () => ipcRenderer.removeListener('browser:open', listener as never)
     },
+    onFindOpen: (cb) => {
+      const listener = (): void => cb()
+      ipcRenderer.on('browser:findOpen', listener as never)
+      return () => ipcRenderer.removeListener('browser:findOpen', listener as never)
+    },
     captureFullPage: (webContentsId) => ipcRenderer.invoke('browser:captureFullPage', webContentsId)
   },
   clipboard: {
