@@ -23,7 +23,8 @@ import {
   ScrollText,
   Library,
   ChevronRight,
-  ChevronDown
+  ChevronDown,
+  Search
 } from 'lucide-react'
 import { api, type Persona, type VpnConfigStatus } from '../lib/api'
 import { personaColor } from '../lib/constants'
@@ -46,6 +47,8 @@ interface WebviewEl extends HTMLElement {
   executeJavaScript(code: string): Promise<unknown>
   capturePage(rect?: { x: number; y: number; width: number; height: number }): Promise<{ toDataURL(): string }>
   getWebContentsId(): number
+  findInPage(text: string, options?: { forward?: boolean; findNext?: boolean; matchCase?: boolean }): void
+  stopFindInPage(action: 'clearSelection' | 'keepSelection' | 'activateSelection'): void
 }
 
 interface Tab {
@@ -257,6 +260,11 @@ export function Browser(): JSX.Element {
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pickerWrapRef = useRef<HTMLDivElement | null>(null)
   const [selOpen, setSelOpen] = useState(false)
+  // Find-in-page bar
+  const [findOpen, setFindOpen] = useState(false)
+  const [findQuery, setFindQuery] = useState('')
+  const [findResult, setFindResult] = useState<{ activeMatchOrdinal: number; matches: number } | null>(null)
+  const findInputRef = useRef<HTMLInputElement | null>(null)
   const [newSel, setNewSel] = useState('')
   const [pulling, setPulling] = useState(false)
 
@@ -461,6 +469,50 @@ export function Browser(): JSX.Element {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [regionMode])
+
+  // Open find bar on Ctrl+F / Cmd+F; close on Escape.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
+        e.preventDefault()
+        setFindOpen(true)
+        setTimeout(() => findInputRef.current?.select(), 0)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const closeFindBar = (): void => {
+    setFindOpen(false)
+    setFindQuery('')
+    setFindResult(null)
+    const wv = refs.current.get(activeId)
+    wv?.stopFindInPage('clearSelection')
+  }
+
+  // Run findInPage whenever the query changes while the bar is open.
+  useEffect(() => {
+    const wv = refs.current.get(activeId)
+    if (!wv) return
+    if (!findOpen || !findQuery.trim()) {
+      if (!findQuery.trim()) wv.stopFindInPage('clearSelection')
+      return
+    }
+    wv.findInPage(findQuery, { findNext: false, forward: true })
+  }, [findQuery, findOpen, activeId])
+
+  // Listen for found-in-page results on the active webview.
+  useEffect(() => {
+    const wv = refs.current.get(activeId)
+    if (!wv) return
+    const onFound = (e: Event): void => {
+      const ev = e as unknown as { result: { activeMatchOrdinal: number; matches: number; finalUpdate: boolean } }
+      if (ev.result.finalUpdate) setFindResult({ activeMatchOrdinal: ev.result.activeMatchOrdinal, matches: ev.result.matches })
+    }
+    wv.addEventListener('found-in-page', onFound as EventListener)
+    return () => wv.removeEventListener('found-in-page', onFound as EventListener)
+  }, [activeId, findOpen])
 
   // Close the persona picker when clicking anywhere outside its wrapper.
   useEffect(() => {
@@ -1109,6 +1161,52 @@ export function Browser(): JSX.Element {
                 {savingNote ? 'Saving…' : 'Save notes'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Find-in-page bar */}
+      {findOpen && (
+        <div className="fixed bottom-4 right-4 z-50 flex items-center gap-1.5 px-2.5 py-1.5 card !bg-ink-850 shadow-2xl border-ink-600 animate-fade-up">
+          <Search size={13} className="text-slate-500 shrink-0" />
+          <input
+            ref={findInputRef}
+            className="bg-transparent text-sm text-slate-100 outline-none w-44 placeholder:text-slate-600"
+            placeholder="Find in page…"
+            value={findQuery}
+            autoFocus
+            onChange={(e) => setFindQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') { closeFindBar(); return }
+              if (e.key === 'Enter') {
+                const wv = refs.current.get(activeId)
+                if (wv && findQuery.trim()) wv.findInPage(findQuery, { forward: !e.shiftKey, findNext: true })
+              }
+            }}
+          />
+          {findResult && (
+            <span className="text-xs text-slate-500 shrink-0 tabular-nums">
+              {findResult.matches === 0 ? 'No results' : `${findResult.activeMatchOrdinal}/${findResult.matches}`}
+            </span>
+          )}
+          <div className="flex items-center gap-0.5 ml-1">
+            <button
+              className="btn-ghost !p-1"
+              title="Previous (Shift+Enter)"
+              onClick={() => { const wv = refs.current.get(activeId); if (wv && findQuery.trim()) wv.findInPage(findQuery, { forward: false, findNext: true }) }}
+            >
+              <ChevronDown size={13} className="rotate-180" />
+            </button>
+            <button
+              className="btn-ghost !p-1"
+              title="Next (Enter)"
+              onClick={() => { const wv = refs.current.get(activeId); if (wv && findQuery.trim()) wv.findInPage(findQuery, { forward: true, findNext: true }) }}
+            >
+              <ChevronDown size={13} />
+            </button>
+            <button className="btn-ghost !p-1" title="Close (Esc)" onClick={closeFindBar}>
+              <X size={13} />
+            </button>
           </div>
         </div>
       )}
