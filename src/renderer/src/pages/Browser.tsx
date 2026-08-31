@@ -1130,9 +1130,10 @@ export function Browser(): JSX.Element {
               pasteDragRef.current = { mx: e.clientX, my: e.clientY, bx: br.left, by: br.top }
               const onMove = (ev: MouseEvent): void => {
                 if (!pasteDragRef.current) return
+                const minTop = settings.ghostMode ? 68 : 36
                 setPastePos({
                   left: Math.max(0, pasteDragRef.current.bx + ev.clientX - pasteDragRef.current.mx),
-                  top: Math.max(0, pasteDragRef.current.by + ev.clientY - pasteDragRef.current.my)
+                  top: Math.max(minTop, pasteDragRef.current.by + ev.clientY - pasteDragRef.current.my)
                 })
               }
               const onUp = (): void => {
