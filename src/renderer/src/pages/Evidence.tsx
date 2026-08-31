@@ -69,7 +69,7 @@ export function EvidencePage(): JSX.Element {
 }
 
 function EvidenceBoard(): JSX.Element {
-  const { settings, update } = useSettings()
+  const { settings } = useSettings()
   const nav = useNavigate()
   const confirm = useConfirm()
   const [projects, setProjects] = useState<Project[]>([])
@@ -130,6 +130,12 @@ function EvidenceBoard(): JSX.Element {
       setVerifyingAll(false)
     }
   }
+
+  // Keep the local projectId in sync whenever the active investigation changes
+  // (e.g. the user switches cases from the sidebar while on the Evidence page).
+  useEffect(() => {
+    if (settings.activeProjectId) setProjectId(settings.activeProjectId)
+  }, [settings.activeProjectId])
 
   const load = useCallback((): void => {
     api.evidence.list(projectId).then(setItems)
@@ -264,22 +270,12 @@ function EvidenceBoard(): JSX.Element {
           <p className="text-sm text-slate-500">Drop, paste or capture images — hashed, timestamped, and ready for reverse search.</p>
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <select
-            className="input !w-auto"
-            value={projectId ?? ''}
-            onChange={(e) => {
-              const v = e.target.value
-              setProjectId(v)
-              update({ activeProjectId: v })
-            }}
-            title="Which investigation this evidence belongs to"
-          >
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          {projects.find((p) => p.id === projectId) && (
+            <span className="text-sm text-slate-400 flex items-center gap-1.5 border border-ink-700 rounded-lg px-3 py-1.5">
+              <ShieldCheck size={13} className="text-brand-glow shrink-0" />
+              {projects.find((p) => p.id === projectId)!.name}
+            </span>
+          )}
           <button className="btn-ghost border border-ink-600" onClick={() => fileRef.current?.click()} disabled={busy}>
             {busy ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />} Add files
           </button>

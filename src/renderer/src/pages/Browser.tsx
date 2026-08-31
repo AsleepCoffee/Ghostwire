@@ -487,19 +487,26 @@ export function Browser(): JSX.Element {
     setFindOpen(false)
     setFindQuery('')
     setFindResult(null)
-    const wv = refs.current.get(activeId)
-    wv?.stopFindInPage('clearSelection')
+    try {
+      refs.current.get(activeId)?.stopFindInPage('clearSelection')
+    } catch { /* webview not ready */ }
   }
 
   // Run findInPage whenever the query changes while the bar is open.
+  // Wrap webview calls in try/catch — they throw synchronously when the webview
+  // isn't dom-ready yet, and an unhandled throw in a useEffect crashes to black.
   useEffect(() => {
     const wv = refs.current.get(activeId)
     if (!wv) return
     if (!findOpen || !findQuery.trim()) {
-      if (!findQuery.trim()) wv.stopFindInPage('clearSelection')
+      try {
+        if (!findQuery.trim()) wv.stopFindInPage('clearSelection')
+      } catch { /* not dom-ready yet */ }
       return
     }
-    wv.findInPage(findQuery, { findNext: false, forward: true })
+    try {
+      wv.findInPage(findQuery, { findNext: false, forward: true })
+    } catch { /* not dom-ready yet */ }
   }, [findQuery, findOpen, activeId])
 
   // Listen for found-in-page results on the active webview.
