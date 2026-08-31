@@ -264,14 +264,24 @@ const EXTERNAL_BY_DEFAULT = new Set([
   'Instagram',
   'PimEyes',
   'TikTok',
-  'Dehashed'
+  'Dehashed',
+  'Pipl',
+  'Intelius',
+  'BeenVerified',
+  'TrueCaller'
 ])
 
+/** Insert any DEFAULT_TOOLS entry that doesn't yet exist by name.
+ *  Works for both fresh installs (all tools missing) and upgrades (only new ones added). */
 function seedTools(): void {
-  const count = get<{ c: number }>('SELECT COUNT(*) AS c FROM tools')?.c ?? 0
-  if (count > 0) return
-  let order = 0
-  for (const t of DEFAULT_TOOLS) {
+  const existing = new Set(
+    all<{ name: string }>('SELECT name FROM tools WHERE builtin = 1').map((r) => r.name)
+  )
+  const toAdd = DEFAULT_TOOLS.filter((t) => !existing.has(t.name))
+  if (!toAdd.length) return
+  const maxOrder = get<{ m: number }>('SELECT MAX(sortOrder) AS m FROM tools')?.m ?? -1
+  let order = maxOrder + 1
+  for (const t of toAdd) {
     run(
       'INSERT INTO tools (id, name, url, category, description, builtin, sortOrder, openMode) VALUES (?,?,?,?,?,1,?,?)',
       [
@@ -345,5 +355,40 @@ const DEFAULT_TOOLS: { name: string; url: string; category: string; description?
   { name: 'IntelTechniques Tools', url: 'https://inteltechniques.com/tools/', category: 'Toolkits', description: "Michael Bazzell's OSINT toolset." },
   { name: 'OSINT Framework', url: 'https://osintframework.com/', category: 'Toolkits', description: 'Categorized directory of OSINT resources.' },
   { name: 'Bellingcat Toolkit', url: 'https://bellingcat.gitbook.io/toolkit/', category: 'Toolkits' },
-  { name: 'Start.me OSINT', url: 'https://start.me/p/DPYPMz/the-ultimate-osint-collection', category: 'Toolkits' }
+  { name: 'Start.me OSINT', url: 'https://start.me/p/DPYPMz/the-ultimate-osint-collection', category: 'Toolkits' },
+
+  // People Search — type a full name as the {QUERY} target.
+  { name: 'WhitePages', url: 'https://www.whitepages.com/name/{QUERY}', category: 'People Search', description: 'US people & address lookup.' },
+  { name: 'TruePeopleSearch', url: 'https://www.truepeoplesearch.com/results?name={QUERY}', category: 'People Search', description: 'Free US people search with address history.' },
+  { name: 'FastPeopleSearch', url: 'https://www.fastpeoplesearch.com/name/{QUERY}', category: 'People Search', description: 'Free aggregated US people records.' },
+  { name: 'FastBackgroundCheck', url: 'https://www.fastbackgroundcheck.com/people/{QUERY}', category: 'People Search', description: 'Free background & address history.' },
+  { name: 'ThatsThem', url: 'https://thatsthem.com/name/{QUERY}', category: 'People Search', description: 'People search with email & phone correlations.' },
+  { name: 'WebMii', url: 'https://webmii.com/people?n={QUERY}', category: 'People Search', description: 'Web presence score & social footprint.' },
+  { name: 'PeekYou', url: 'https://www.peekyou.com/{QUERY}', category: 'People Search', description: 'Aggregates social profiles to a people record.' },
+  { name: '411', url: 'https://www.411.com/name/{QUERY}', category: 'People Search', description: 'US white-pages directory.' },
+  { name: 'Spokeo', url: 'https://www.spokeo.com/{QUERY}', category: 'People Search', description: 'Aggregated US people records (account req.).' },
+  { name: 'Radaris', url: 'https://radaris.com/ng/search?ff={QUERY}', category: 'People Search', description: 'Deep people & background records.' },
+  { name: 'Nuwber', url: 'https://nuwber.com/search?name={QUERY}', category: 'People Search', description: 'People, address & relative finder.' },
+  { name: 'ZabaSearch', url: 'https://www.zabasearch.com/people/{QUERY}/', category: 'People Search', description: 'Free basic US people search.' },
+  { name: 'SearchPeopleFree', url: 'https://www.searchpeoplefree.com/find/{QUERY}', category: 'People Search', description: 'Free name, address & relative lookup.' },
+  { name: 'AdvancedBackgroundChecks', url: 'https://www.advancedbackgroundchecks.com/{QUERY}', category: 'People Search', description: 'Criminal, address & relative records.' },
+  { name: 'Pipl', url: 'https://pipl.com/search/?q={QUERY}', category: 'People Search', description: 'Deep-web people index (paid API).' },
+  { name: 'Intelius', url: 'https://www.intelius.com/people-search/{QUERY}', category: 'People Search', description: 'Comprehensive US people records (paid).' },
+  { name: 'BeenVerified', url: 'https://www.beenverified.com/people/{QUERY}', category: 'People Search', description: 'Background check & people search (paid).' },
+  { name: 'VoterRecords', url: 'https://voterrecords.com/voters/{QUERY}', category: 'People Search', description: 'US public voter registration records.' },
+  { name: 'CheckPeople', url: 'https://checkpeople.com/go/name?name={QUERY}', category: 'People Search', description: 'Free US address, relative & criminal lookup.' },
+
+  // Phone Number — type a phone number (e.g. 555-867-5309) as {QUERY}.
+  { name: 'TrueCaller', url: 'https://www.truecaller.com/search/us/{QUERY}', category: 'Phone Number', description: 'Caller ID & spam score from crowdsourced data.' },
+  { name: 'CallerID Test', url: 'https://calleridtest.com/', category: 'Phone Number', description: 'Verifies what caller ID is sent with a number.' },
+  { name: 'Infobel', url: 'https://www.infobel.com/en/phonebook/{QUERY}', category: 'Phone Number', description: 'International phone directory.' },
+  { name: 'NumLookup', url: 'https://www.numlookup.com/?number={QUERY}', category: 'Phone Number', description: 'Free reverse phone: carrier, CNAM, line type.' },
+  { name: 'WhitePages Reverse Phone', url: 'https://www.whitepages.com/phone/{QUERY}', category: 'Phone Number', description: 'Reverse phone to name & address.' },
+  { name: 'AnyWho Reverse', url: 'https://www.anywho.com/reverse-phone/{QUERY}', category: 'Phone Number', description: 'Free reverse phone directory.' },
+  { name: 'Spy Dialer', url: 'https://www.spydialer.com/', category: 'Phone Number', description: 'Free reverse phone, name & carrier lookup.' },
+  { name: 'Free Carrier Lookup', url: 'https://freecarrierlookup.com/', category: 'Phone Number', description: 'Carrier & line-type lookup (landline vs mobile).' },
+  { name: 'Phone Validator', url: 'https://www.phonevalidator.com/index.aspx', category: 'Phone Number', description: 'Validates format & checks line type.' },
+  { name: 'CallerSmart', url: 'https://www.callersmart.com/phone-number/{QUERY}', category: 'Phone Number', description: 'Community-reported spam & caller ID.' },
+  { name: 'CNAM Lookup (OpenCNAM)', url: 'https://www.opencnam.com/lookup/{QUERY}', category: 'Phone Number', description: 'Real-time CNAM / caller name query.' },
+  { name: 'Epieos (Phone)', url: 'https://epieos.com/?q={QUERY}&t=phone', category: 'Phone Number', description: 'Phone to Google/social account correlation.' }
 ]
