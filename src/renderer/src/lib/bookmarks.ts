@@ -877,7 +877,7 @@ export const OSINT_BOOKMARKS: BmGroup[] = [
       },
       {
         "name": "User Search",
-        "url": "http://www.usersearch.org/"
+        "url": "https://usersearch.com/"
       },
       {
         "name": "WhatsMyName",
